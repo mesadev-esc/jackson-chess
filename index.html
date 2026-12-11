@@ -50,6 +50,19 @@ button.main{background:var(--accent);color:var(--on)}
 .j{font:900 6cqw/1 Futura,"Century Gothic",sans-serif;width:76%;height:76%;border-radius:50%;display:grid;place-items:center;border:.8cqw solid #f2b632;text-shadow:none}
 .j.w{background:#fff;color:#17213a}
 .j.b{background:#17213a;color:#fff}
+#boardwrap{position:relative}
+#gamemode{font-weight:700}
+#status.mate{font-weight:900;font-size:1.1rem;color:#c01340}
+#banner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center;border-radius:6px;background:#17213aee;color:#fff}
+#banner b{font:900 clamp(1.4rem,9vw,2.6rem)/1.05 Futura,"Century Gothic",sans-serif;text-transform:uppercase;letter-spacing:.04em}
+#banner span{font-size:1rem;opacity:.92}
+#banner button{border-color:#fff;background:#fff;color:#17213a;padding:6px 12px;font-size:.9rem}
+#banner.mate{background:#2a0d18f2;box-shadow:inset 0 0 0 6px #e0527a}
+#banner.mate b{color:#ff6b8c}
+#banner.mate span{font-size:1.15rem;font-weight:700}
+.sq.mate{background:#b3123a;animation:mateflash .7s ease-in-out 4}
+.sq.mate::after{content:"✖";position:absolute;inset:0;display:grid;place-items:center;font-size:46cqw;line-height:1;color:#ffd9e2;text-shadow:0 2px 6px #000;pointer-events:none}
+@keyframes mateflash{50%{background:#ff3d63}}
 [hidden]{display:none!important}
 @media(max-width:380px){main{padding:10px}h1{font-size:2rem}}
 </style>
@@ -73,10 +86,15 @@ button.main{background:var(--accent);color:var(--on)}
 <section id="lobby">
   <p>Jackson can jump to any empty square. It captures and gives check like a queen.</p>
   <p>Online games between two logged-in players change your elo. Games against the computer never change it.</p>
+  <p class="note">Pick a mode: <b>Jackson chess</b> adds the Jackson piece. <b>Standard chess</b> is normal chess.</p>
   <div class="row"><button class="main" id="host">Host an online game</button><button id="openfriends">Friends</button></div>
   <p class="note" id="friendnote"></p>
   <div class="row"><input id="code" maxlength="8" placeholder="Game code" aria-label="Game code"><button id="join">Join game</button></div>
   <div class="row">
+    <select id="mode" aria-label="Game mode">
+      <option value="jackson" selected>Jackson chess</option>
+      <option value="standard">Standard chess</option>
+    </select>
     <select id="level" aria-label="Computer strength"><option>easy</option><option selected>medium</option><option>hard</option></select>
     <button id="solo">Play the computer</button>
   </div>
@@ -91,14 +109,29 @@ button.main{background:var(--accent);color:var(--on)}
     <input id="friendname" maxlength="16" placeholder="Username" aria-label="Friend username">
     <button class="main" id="addfriend">Add friend</button>
   </div>
+  <div class="row">
+    <span class="note">Challenge mode</span>
+    <select id="challengemode" aria-label="Challenge game mode">
+      <option value="jackson" selected>Jackson chess</option>
+      <option value="standard">Standard chess</option>
+    </select>
+  </div>
   <div id="friendrequests"></div>
   <div id="cards"></div>
   <div id="friendlist"></div>
   <div class="row"><button id="back">Back to menu</button></div>
 </section>
 <section id="game" hidden>
+  <p id="gamemode" class="note"></p>
   <p id="status" role="status"></p>
-  <div id="board"></div>
+  <div id="boardwrap">
+    <div id="board"></div>
+    <div id="banner" hidden>
+      <b id="bannertitle"></b>
+      <span id="bannertext"></span>
+      <button id="showboard">Show board</button>
+    </div>
+  </div>
   <p id="rating" class="rating"></p>
   <div class="row" id="promo" hidden></div>
   <div class="row"><button id="resign">Resign</button><button id="leave">Back to menu</button></div>
@@ -109,10 +142,13 @@ button.main{background:var(--accent);color:var(--on)}
 const $ = id => document.getElementById(id);
 const GLYPH = {k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
 const NAMES = {k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn",j:"Jackson"};
+const MODES = {jackson:"Jackson chess", standard:"Standard chess"};
+const modeName = v => MODES[v] || "Jackson chess";
 const GETS = new Set(["state", "me", "leaderboard"]);
 let session = null, state = null, selected = null, timer = null, shown = "";
 let auth = localStorage.getItem("jc-auth") || "", account = null;
 let friends = null, cards = null, friendTimer = null;
+let bannerClosed = false;
 
 async function api(action, data) {
   let res;
@@ -295,7 +331,7 @@ function renderFriends() {
         cardButton("Play", async () => { if (c.code && c.token) enter({code:c.code, token:c.token}); }, true)
       ]));
     } else {
-      ready.push(cardEl(c.name + " (elo " + c.elo + ") challenges you to a rated game. You would be Black.", [
+      ready.push(cardEl(c.name + " (elo " + c.elo + ") challenges you to a rated " + modeName(c.variant) + " game. You would be Black.", [
         cardButton("Accept", async () => {
           const g = await api("challenge-answer", {auth, id:c.id, accept:true});
           enter(g);
@@ -324,7 +360,7 @@ function renderFriends() {
   for (const p of (friends?.friends || [])) {
     list.push(cardEl(p.name + " · elo " + p.elo, [
       cardButton("Challenge", async () => {
-        await api("challenge", {auth, name:p.name});
+        await api("challenge", {auth, name:p.name, variant:$("challengemode").value});
         await refresh();
       }, true),
       cardButton("Remove", async () => {
@@ -379,6 +415,7 @@ function enter(s) {
   $("lobby").hidden = true; $("friends").hidden = true; $("leaders").hidden = true;
   $("game").hidden = false;
   $("board").replaceChildren(); $("promo").hidden = true;
+  bannerClosed = false; $("banner").hidden = true;
   $("status").textContent = "Loading…";
   $("rating").textContent = "";
   poll();
@@ -396,7 +433,7 @@ async function poll() {
 function update(next) {
   const text = JSON.stringify(next);
   if (text === shown) return;
-  shown = text; state = next; selected = null; $("promo").hidden = true;
+  shown = text; state = next; selected = null; bannerClosed = false; $("promo").hidden = true;
   render();
 }
 function ratingLine(s) {
@@ -414,11 +451,19 @@ function ratingLine(s) {
 function render() {
   const s = state, flip = s.you === "b";
   const side = s.you === "w" ? "White" : "Black";
+  const mate = !!s.over && s.over.startsWith("Checkmate");
+  $("gamemode").textContent = modeName(s.variant) + " · you are " + side;
+  $("status").classList.toggle("mate", mate);
   $("status").textContent = s.over ? s.over
     : !s.ready ? "Game code " + session.code + ". Share this code with your opponent."
     : (s.turn === s.you ? "Your move" : s.computer ? "Computer is thinking" : "Opponent's move")
       + " (you are " + side + ")" + (s.check ? ". Check!" : "")
       + (s.engine ? " Last computer move: " + s.engine + "." : "");
+  const parts = s.over ? s.over.split(". ") : [];
+  $("bannertitle").textContent = mate ? "Checkmate!" : (parts[0] || "").replace(/\.$/, "");
+  $("bannertext").textContent = mate ? parts.slice(1).join(" ") : "";
+  $("banner").className = mate ? "mate" : "";
+  $("banner").hidden = !s.over || bannerClosed;
   $("rating").textContent = ratingLine(s);
   $("resign").hidden = !!s.over || !s.ready;
   const cells = [];
@@ -428,7 +473,7 @@ function render() {
     el.className = "sq" + ((Math.floor(sq / 8) + sq % 8) % 2 ? " dark" : "");
     if (s.last?.includes(sq)) el.classList.add("last");
     if (selected === sq) el.classList.add("sel");
-    if (s.check && p === (s.turn === "w" ? "K" : "k")) el.classList.add("check");
+    if (s.check && p === (s.turn === "w" ? "K" : "k")) el.classList.add(mate ? "mate" : "check");
     if (s.moves.some(m => m[0] === selected && m[1] === sq)) {
       el.classList.add("go");
       if (p !== ".") el.classList.add("take");
@@ -467,8 +512,9 @@ function send(move) {
   $("promo").hidden = true;
   attempt(async () => update(await api("move", {...session, move})));
 }
-$("host").onclick = () => attempt(async () => enter(await api("new", {auth})));
-$("solo").onclick = () => attempt(async () => enter(await api("new", {level:$("level").value})));
+const chosenMode = () => $("mode").value;
+$("host").onclick = () => attempt(async () => enter(await api("new", {auth, variant:chosenMode()})));
+$("solo").onclick = () => attempt(async () => enter(await api("new", {level:$("level").value, variant:chosenMode()})));
 $("join").onclick = () => attempt(async () => enter(await api("join", {code:$("code").value.trim(), auth})));
 $("signin").onclick = () => attempt(() => accountAction("login"));
 $("signup").onclick = () => attempt(() => accountAction("signup"));
@@ -488,6 +534,7 @@ $("leave").onclick = () => {
   $("error").textContent = "";
   attempt(refresh);
 };
+$("showboard").onclick = () => { bannerClosed = true; $("banner").hidden = true; };
 $("openfriends").onclick = openFriends;
 $("back").onclick = () => {
   clearTimeout(friendTimer);

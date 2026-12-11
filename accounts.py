@@ -1,24 +1,21 @@
 """Accounts: usernames, passwords, sessions, Elo ratings, leaderboard, friends.
 
 Also holds friend requests and game challenges, so a challenge can be viewed and
-answered later. Passwords are stored as salted PBKDF2-SHA256 hashes. Everything
-lives in one JSON file so it survives a server restart. Set ACCOUNTS_PATH to
-move that file.
+answered later. Passwords are stored as salted PBKDF2-SHA256 hashes. The whole
+document goes through store.py, so it survives a restart and a redeploy.
 """
 import hashlib
 import hmac
-import json
-import os
 import secrets
 import threading
 import time
-from pathlib import Path
+
+import store
 
 START_ELO = 350
 FLOOR_ELO = 100
 K_FACTOR = 20          # chess.com moves an established rating by about this much
 CHALLENGE_EDGE = 7 * 86400   # a challenge card lasts a week
-STORE = Path(os.environ.get("ACCOUNTS_PATH") or Path(__file__).with_name("accounts.json"))
 
 lock = threading.RLock()
 users = {}             # lower-case username -> record
@@ -32,10 +29,7 @@ def _load():
     if loaded:
         return
     loaded = True
-    try:
-        data = json.loads(STORE.read_text())
-    except (OSError, ValueError):
-        return
+    data = store.load()
     if not isinstance(data, dict):
         return
     for key, rec in (data.get("users") or {}).items():
@@ -52,13 +46,7 @@ def _load():
 
 
 def _save():
-    tmp = STORE.with_suffix(".tmp")
-    try:
-        tmp.write_text(json.dumps({"users": users, "sessions": sessions,
-                                   "challenges": challenges}, indent=1))
-        os.replace(tmp, STORE)
-    except OSError as e:
-        print("Could not save accounts:", e)
+    store.save({"users": users, "sessions": sessions, "challenges": challenges})
 
 
 def _key(username):
@@ -310,7 +298,7 @@ def friend_remove(token, name):
 
 # --- challenges ------------------------------------------------------------
 
-def challenge_new(token, name):
+def challenge_new(token, name, variant="jackson"):
     """Invite a friend to a rated game. You play White."""
     with lock:
         _load()
@@ -325,7 +313,8 @@ def challenge_new(token, name):
                 raise ValueError("You already challenged " + other["name"] + ".")
         cid = secrets.token_hex(6)
         challenges[cid] = {"id": cid, "from": my_key, "to": other_key, "state": "pending",
-                           "code": None, "seats": {}, "created": int(time.time())}
+                           "code": None, "seats": {}, "variant": variant,
+                           "created": int(time.time())}
         _save()
         return {"id": cid}
 
@@ -336,6 +325,7 @@ def _card(card, key):
     other = users.get(card["to"] if mine else card["from"])
     out = {"id": card["id"], "state": card.get("state", "pending"),
            "created": card.get("created", 0), "mine": mine,
+           "variant": card.get("variant", "jackson"),
            "name": other["name"] if other else "?",
            "elo": other["elo"] if other else START_ELO}
     if card.get("state") == "accepted":
@@ -382,7 +372,8 @@ def challenge_answer(token, cid, accept):
         card["state"] = "accepted"
         _save()
         return {"from_key": card["from"], "from": users[card["from"]]["name"],
-                "to_key": card["to"], "to": users[card["to"]]["name"]}
+                "to_key": card["to"], "to": users[card["to"]]["name"],
+                "variant": card.get("variant", "jackson")}
 
 
 def challenge_attach(cid, code, seats):

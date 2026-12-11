@@ -1,6 +1,6 @@
 # Jackson Chess
 
-A browser-based chess variant with the Jackson piece, online join-code multiplayer, accounts with elo ratings and a leaderboard, and a computer opponent.
+A browser-based chess variant with the Jackson piece, a normal chess mode, online join-code multiplayer, accounts with elo ratings and a leaderboard, and a computer opponent.
 
 ## Deploy on Render
 
@@ -37,7 +37,30 @@ The server binds to `0.0.0.0` and reads Render's `PORT` environment variable aut
 - The friend gets a notice card on their Friends page: **Accept** starts the game at once, **Decline** removes it. The card stays for 7 days, so they can answer it later.
 - When the game ends, the card goes away and both players get the elo change as usual.
 
-**Storage:** accounts live in `accounts.json` next to `server.py`. Set `ACCOUNTS_PATH` to keep that file somewhere else. Render's free web services lose local files on each deploy or restart, so accounts and elo reset then. Use a persistent disk or a database for accounts that must last.
+## Game modes
+
+Pick a mode before you host, join or play the computer:
+
+- **Jackson chess** is the variant with the Jackson piece. It jumps to any empty square, and it captures and gives check like a queen.
+- **Standard chess** is normal chess. Every other rule is the same.
+
+A friend challenge carries the mode that the sender picks on the Friends page. Elo works the same way in both modes.
+
+## Keep your data when the site is updated
+
+Accounts, elo, friends and challenges live in one document, and `store.py` writes it in two places:
+
+1. **The JSON file**, `accounts.json` next to `server.py`. Set `ACCOUNTS_PATH` to move it. The write is atomic, so a crash cannot leave half a file.
+2. **MongoDB Atlas**, when the `MONGODB_URI` environment variable is set. Atlas is not part of the server disk, so the data stays when Render deploys a new version of the site.
+
+A free Render web service loses its local files on each deploy, so set `MONGODB_URI` before you merge updates that hold real player data. Steps:
+
+1. Make a free cluster on [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) and a database user.
+2. Allow access from `0.0.0.0/0` (Render addresses change).
+3. Copy the connection string, for example `mongodb+srv://user:pass@cluster.example.mongodb.net`.
+4. In Render, open the service, then **Environment**, and add `MONGODB_URI` with that string. The database name defaults to `jackson_chess`; set `MONGODB_DB` to change it.
+
+`pymongo` is only imported when `MONGODB_URI` is set. Without it the game uses the JSON file and works as before. The JSON file is written before the database, so a database outage cannot lose a finished game.
 
 Do not put `accounts.json` in Git; it holds password hashes.
 
@@ -71,7 +94,9 @@ Render deployment does not bundle Stockfish; the built-in engine works without i
 
 - `server.py` — HTTP server and multiplayer game sessions
 - `accounts.py` — sign up, login, elo ratings, leaderboard, friends and challenges
+- `store.py` — where the player data is kept: JSON file and MongoDB Atlas
 - `rules.py` — chess and Jackson rules
 - `ai.py` — Stockfish integration and built-in search
 - `index.html` — responsive browser interface
 - `render.yaml` — Render Blueprint configuration
+- `MODS.md` — plan for the mod system and the mod builder (not built yet)

@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 import accounts
 import ai
 import rules
+import store
 
 PORT = int(os.environ.get("PORT", "8000"))
 HOST = "0.0.0.0"
@@ -21,9 +22,10 @@ lock = threading.Lock()
 
 
 class Game:
-    def __init__(self, level=None):
+    def __init__(self, level=None, variant="jackson"):
         self.level = level
-        self.pos = rules.Position()
+        self.variant = variant
+        self.pos = rules.Position(rules.start_board(variant))
         self.history = [self.pos.key()]
         self.players = {}
         self.users = {}
@@ -72,6 +74,7 @@ class Game:
         rival = self.users.get(other) if other else None
         return {"board": "".join(self.pos.board), "you": colour, "turn": turn,
                 "ready": ready, "over": self.over, "last": self.last,
+                "variant": self.variant, "mode": rules.VARIANTS[self.variant],
                 "check": self.pos.in_check(), "engine": self.engine,
                 "computer": self.level is not None,
                 "moves": self.pos.legal_moves() if mine else [],
@@ -109,11 +112,11 @@ def new_code():
     return code
 
 
-def start_challenge(cid, first, second):
+def start_challenge(cid, first, second, variant="jackson"):
     """Open the rated game an accepted challenge asked for."""
     with lock:
         code = new_code()
-        games[code] = game = Game(None)
+        games[code] = game = Game(None, variant)
         game.challenge = cid
         seats = {first["key"]: game.seat("w", first["name"]),
                  second["key"]: game.seat("b", second["name"])}
@@ -144,7 +147,10 @@ def handle(action, data):
     if action == "friend-remove":
         return accounts.friend_remove(data.get("auth"), data.get("name"))
     if action == "challenge":
-        return accounts.challenge_new(data.get("auth"), data.get("name"))
+        variant = data.get("variant") or "jackson"
+        if variant not in rules.VARIANTS:
+            raise ValueError("Unknown game mode")
+        return accounts.challenge_new(data.get("auth"), data.get("name"), variant)
     if action == "challenges":
         return accounts.challenges_of(data.get("auth"))
     if action == "challenge-answer":
@@ -152,7 +158,8 @@ def handle(action, data):
         if data.get("accept"):
             open_game = accounts.challenge_answer(auth, cid, True)
             return start_challenge(cid, {"key": open_game["from_key"], "name": open_game["from"]},
-                                   {"key": open_game["to_key"], "name": open_game["to"]})
+                                   {"key": open_game["to_key"], "name": open_game["to"]},
+                                   open_game["variant"])
         accounts.challenge_answer(auth, cid, False)
         return {"ok": True}
     if action == "challenge-cancel":
@@ -164,8 +171,11 @@ def handle(action, data):
             level = data.get("level")
             if level not in (None, "easy", "medium", "hard"):
                 raise ValueError("Unknown level")
+            variant = data.get("variant") or "jackson"
+            if variant not in rules.VARIANTS:
+                raise ValueError("Unknown game mode")
             code = new_code()
-            games[code] = game = Game(level)
+            games[code] = game = Game(level, variant)
             return {"code": code, "token": game.seat("w", accounts.name_of(data.get("auth")))}
         code = str(data.get("code", "")).upper()
         game = games.get(code)
@@ -255,4 +265,5 @@ if __name__ == "__main__":
     print("Jackson Chess")
     print(f"  Listening on {HOST}:{PORT}")
     print("  Stockfish:", ai.stockfish.path or "NOT FOUND (Jackson engine will be used)")
+    print("  Data:", store.backend())
     Server((HOST, PORT), Handler).serve_forever()
