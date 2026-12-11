@@ -59,8 +59,24 @@ A free Render web service loses its local files on each deploy, so set `MONGODB_
 2. Allow access from `0.0.0.0/0` (Render addresses change).
 3. Copy the connection string, for example `mongodb+srv://user:pass@cluster.example.mongodb.net`.
 4. In Render, open the service, then **Environment**, and add `MONGODB_URI` with that string. The database name defaults to `jackson_chess`; set `MONGODB_DB` to change it.
+5. If the password holds `@`, `:` or `/`, write it encoded: `@` becomes `%40`.
+6. Open `/health` on the site and look at `atlas`. See the next section.
 
 `pymongo` is only imported when `MONGODB_URI` is set. Without it the game uses the JSON file and works as before. The JSON file is written before the database, so a database outage cannot lose a finished game.
+
+`requirements.txt` also installs `dnspython`, because a `mongodb+srv://` address needs it.
+
+If the database cannot be read at startup, the game starts with the JSON file and keeps trying. Players that exist only in the file are copied up on the next save. A save never replaces a database that holds players with an empty document.
+
+### Check that the database is in use
+
+Open `https://your-site.onrender.com/health`. It prints the store in use:
+
+- `"atlas": "on"` and a recent `"last_save"` mean the database holds the data. `"users_in_database"` is the number of players in it.
+- `"atlas": "error"` means the address or the password is wrong, or the network access list blocks Render. `"detail"` gives the reason.
+- `"atlas": "off"` means `MONGODB_URI` is not set on the service.
+
+The Render log shows the same line at startup, as `Data check:`.
 
 Do not put `accounts.json` in Git; it holds password hashes.
 
