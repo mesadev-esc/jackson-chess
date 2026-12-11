@@ -29,6 +29,14 @@ The server binds to `0.0.0.0` and reads Render's `PORT` environment variable aut
   `expected = 1 / (1 + 10 ^ ((opponent elo - your elo) / 400))` and `new elo = old elo + round(20 * (score - expected))`, where score is 1 for a win, 0.5 for a draw and 0 for a loss. Ratings do not go below 100.
 - The leaderboard shows the top 20 accounts by elo. Ties go to the player with more games.
 
+## Friends and challenges
+
+- Log in, then press **Friends** in the menu. Add a player by username, or press **Add friend** next to a name on the leaderboard.
+- The other player sees the request on their Friends page and can **Accept** or **Decline**. You can take a request back.
+- Each friend has a **Challenge** button. A challenge makes a rated game: the player who sends it is White, the friend is Black. You can challenge friends only, so nobody can force a game on a stranger.
+- The friend gets a notice card on their Friends page: **Accept** starts the game at once, **Decline** removes it. The card stays for 7 days, so they can answer it later.
+- When the game ends, the card goes away and both players get the elo change as usual.
+
 **Storage:** accounts live in `accounts.json` next to `server.py`. Set `ACCOUNTS_PATH` to keep that file somewhere else. Render's free web services lose local files on each deploy or restart, so accounts and elo reset then. Use a persistent disk or a database for accounts that must last.
 
 Do not put `accounts.json` in Git; it holds password hashes.
@@ -62,7 +70,7 @@ Render deployment does not bundle Stockfish; the built-in engine works without i
 ## Files
 
 - `server.py` — HTTP server and multiplayer game sessions
-- `accounts.py` — sign up, login, elo ratings and leaderboard
+- `accounts.py` — sign up, login, elo ratings, leaderboard, friends and challenges
 - `rules.py` — chess and Jackson rules
 - `ai.py` — Stockfish integration and built-in search
 - `index.html` — responsive browser interface

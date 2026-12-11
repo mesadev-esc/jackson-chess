@@ -24,11 +24,19 @@ button.main{background:var(--accent);color:var(--on)}
 .rating{margin:8px 0;font-size:.95rem}
 .rating b{font-weight:700}
 #rank{list-style:none;padding:0;margin:0;font-variant-numeric:tabular-nums}
-#rank li{display:grid;grid-template-columns:2.2em 1fr auto auto;gap:10px;align-items:baseline;padding:6px 8px;border-radius:6px}
+#rank li{display:grid;grid-template-columns:2.2em 1fr auto auto auto;gap:8px;align-items:baseline;padding:6px 8px;border-radius:6px}
 #rank li:nth-child(odd){background:var(--panel)}
 #rank li.me{outline:2px solid var(--accent)}
 #rank .elo{font-weight:700}
 #rank .rec{font-size:.82rem;opacity:.75}
+#rank button{padding:4px 8px;font-size:.78rem;border-radius:6px;justify-self:end}
+#rank button[disabled]{opacity:.55;cursor:default}
+.card{background:var(--panel);border-radius:10px;padding:10px 12px;margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.card .cardtext{flex:1 1 11em;font-size:.95rem}
+.card button{padding:6px 10px;font-size:.88rem;border-radius:6px}
+.card.fresh{outline:2px solid #e0527a}
+.note{font-size:.9rem;opacity:.78;margin:8px 0}
+#friendnote{font-size:.9rem;font-weight:700}
 #board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1/1;min-width:0;min-height:0;border:6px solid #17213a;border-radius:6px;overflow:hidden;container-type:inline-size}
 .sq{width:100%;height:100%;min-width:0;min-height:0;border:0;border-radius:0;padding:0;position:relative;display:grid;place-items:center;font:9.5cqw/1 "Segoe UI Symbol","Noto Sans Symbols 2",serif;background:#dfe6ee;overflow:hidden}
 .sq.dark{background:#7088ad}
@@ -65,7 +73,8 @@ button.main{background:var(--accent);color:var(--on)}
 <section id="lobby">
   <p>Jackson can jump to any empty square. It captures and gives check like a queen.</p>
   <p>Online games between two logged-in players change your elo. Games against the computer never change it.</p>
-  <div class="row"><button class="main" id="host">Host an online game</button></div>
+  <div class="row"><button class="main" id="host">Host an online game</button><button id="openfriends">Friends</button></div>
+  <p class="note" id="friendnote"></p>
   <div class="row"><input id="code" maxlength="8" placeholder="Game code" aria-label="Game code"><button id="join">Join game</button></div>
   <div class="row">
     <select id="level" aria-label="Computer strength"><option>easy</option><option selected>medium</option><option>hard</option></select>
@@ -75,6 +84,17 @@ button.main{background:var(--accent);color:var(--on)}
 <section id="leaders">
   <h2>Leaderboard</h2>
   <ol id="rank"></ol>
+</section>
+<section id="friends" hidden>
+  <h2>Friends</h2>
+  <div class="row">
+    <input id="friendname" maxlength="16" placeholder="Username" aria-label="Friend username">
+    <button class="main" id="addfriend">Add friend</button>
+  </div>
+  <div id="friendrequests"></div>
+  <div id="cards"></div>
+  <div id="friendlist"></div>
+  <div class="row"><button id="back">Back to menu</button></div>
 </section>
 <section id="game" hidden>
   <p id="status" role="status"></p>
@@ -92,6 +112,7 @@ const NAMES = {k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn",j:"Jac
 const GETS = new Set(["state", "me", "leaderboard"]);
 let session = null, state = null, selected = null, timer = null, shown = "";
 let auth = localStorage.getItem("jc-auth") || "", account = null;
+let friends = null, cards = null, friendTimer = null;
 
 async function api(action, data) {
   let res;
@@ -129,6 +150,11 @@ function setAccount(next) {
   if (account) {
     $("whoami").textContent = account.name + " · elo " + account.elo +
       " · " + account.wins + "W " + account.losses + "L " + account.draws + "D";
+    attempt(refreshBadge);
+    attempt(loadBoard);
+  } else {
+    $("friendnote").textContent = "";
+    friends = null; cards = null;
   }
 }
 async function loadAccount() {
@@ -149,7 +175,7 @@ async function accountAction(action) {
   loadBoard();
 }
 async function loadBoard() {
-  const r = await api("leaderboard", {});
+  const r = await api("leaderboard", auth ? {auth} : {});
   const rows = r.rows || [];
   const rank = $("rank");
   if (!rows.length) {
@@ -160,7 +186,8 @@ async function loadBoard() {
   }
   rank.replaceChildren(...rows.map((p, i) => {
     const li = document.createElement("li");
-    if (account && p.name.toLowerCase() === account.name.toLowerCase()) li.className = "me";
+    const mine = !!account && p.name.toLowerCase() === account.name.toLowerCase();
+    if (mine) li.className = "me";
     const no = document.createElement("span"), name = document.createElement("span");
     const elo = document.createElement("span"), rec = document.createElement("span");
     no.textContent = (i + 1) + ".";
@@ -170,13 +197,187 @@ async function loadBoard() {
     rec.className = "rec";
     rec.textContent = p.wins + "W " + p.losses + "L " + p.draws + "D";
     li.append(no, name, elo, rec);
+    if (mine) {
+      li.append(document.createElement("span"));
+    } else {
+      li.append(friendButton(p));
+    }
     return li;
   }));
 }
+function friendButton(p) {
+  const b = document.createElement("button"), rel = p.relation || "none";
+  if (!account) {
+    b.textContent = "Add friend";
+    b.disabled = true;
+    b.title = "Log in to add friends";
+  } else if (rel === "friend") {
+    b.textContent = "Friend";
+    b.disabled = true;
+  } else if (rel === "sent") {
+    b.textContent = "Asked";
+    b.disabled = true;
+  } else if (rel === "incoming") {
+    b.textContent = "Accept";
+    b.onclick = () => attempt(async () => {
+      await api("friend-answer", {auth, name:p.name, accept:true});
+      await refresh();
+    });
+  } else {
+    b.textContent = "Add friend";
+    b.onclick = () => attempt(async () => {
+      await api("friend", {auth, name:p.name});
+      await refresh();
+    });
+  }
+  return b;
+}
+async function refresh() {
+  await loadBoard();
+  await refreshBadge();
+  if (friends !== null) await loadFriends();
+}
+function cardEl(text, buttons, fresh) {
+  const box = document.createElement("div"), span = document.createElement("span");
+  box.className = fresh ? "card fresh" : "card";
+  span.className = "cardtext";
+  span.textContent = text;
+  box.append(span, ...buttons);
+  return box;
+}
+function cardButton(label, fn, main) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  if (main) b.className = "main";
+  b.onclick = () => attempt(fn);
+  return b;
+}
+function noteEl(text) {
+  const p = document.createElement("p");
+  p.className = "note";
+  p.textContent = text;
+  return p;
+}
+async function loadFriends() {
+  if (!account) return;
+  const mine = auth;
+  const [f, c] = await Promise.all([api("friends", {auth:mine}), api("challenges", {auth:mine})]);
+  if (auth !== mine) return;
+  friends = f; cards = c;
+  renderFriends();
+}
+function renderFriends() {
+  if (!account) return;
+  const requests = [], ready = [], list = [];
+  for (const p of (friends?.incoming || [])) {
+    requests.push(cardEl(p.name + " (elo " + p.elo + ") wants to be friends", [
+      cardButton("Accept", async () => {
+        await api("friend-answer", {auth, name:p.name, accept:true});
+        await refresh();
+      }, true),
+      cardButton("Decline", async () => {
+        await api("friend-answer", {auth, name:p.name, accept:false});
+        await refresh();
+      })
+    ], true));
+  }
+  for (const p of (friends?.outgoing || [])) {
+    requests.push(cardEl("Asked " + p.name + " (elo " + p.elo + ") to be friends", [
+      cardButton("Cancel", async () => {
+        await api("friend-cancel", {auth, name:p.name});
+        await refresh();
+      })
+    ]));
+  }
+  for (const c of (cards?.incoming || [])) {
+    if (c.state === "accepted") {
+      ready.push(cardEl(c.name + " (elo " + c.elo + ") is ready to play. You are Black.", [
+        cardButton("Play", async () => { if (c.code && c.token) enter({code:c.code, token:c.token}); }, true)
+      ]));
+    } else {
+      ready.push(cardEl(c.name + " (elo " + c.elo + ") challenges you to a rated game. You would be Black.", [
+        cardButton("Accept", async () => {
+          const g = await api("challenge-answer", {auth, id:c.id, accept:true});
+          enter(g);
+        }, true),
+        cardButton("Decline", async () => {
+          await api("challenge-answer", {auth, id:c.id, accept:false});
+          await refresh();
+        })
+      ], true));
+    }
+  }
+  for (const c of (cards?.outgoing || [])) {
+    if (c.state === "accepted") {
+      ready.push(cardEl(c.name + " (elo " + c.elo + ") accepted your challenge. You are White.", [
+        cardButton("Play", async () => { if (c.code && c.token) enter({code:c.code, token:c.token}); }, true)
+      ]));
+    } else {
+      ready.push(cardEl("Waiting for " + c.name + " (elo " + c.elo + ") to answer your challenge.", [
+        cardButton("Take back", async () => {
+          await api("challenge-cancel", {auth, id:c.id});
+          await refresh();
+        })
+      ]));
+    }
+  }
+  for (const p of (friends?.friends || [])) {
+    list.push(cardEl(p.name + " · elo " + p.elo, [
+      cardButton("Challenge", async () => {
+        await api("challenge", {auth, name:p.name});
+        await refresh();
+      }, true),
+      cardButton("Remove", async () => {
+        if (!confirm("Remove " + p.name + " from your friends?")) return;
+        await api("friend-remove", {auth, name:p.name});
+        await refresh();
+      })
+    ]));
+  }
+  $("friendrequests").replaceChildren(...(requests.length ? requests : [noteEl("No friend requests right now.")]));
+  $("cards").replaceChildren(...(ready.length ? ready : [noteEl("No challenges right now. Pick a friend below to send one.")]));
+  $("friendlist").replaceChildren(...(list.length
+    ? [Object.assign(document.createElement("h2"), {textContent:"Your friends"}), ...list]
+    : [noteEl("No friends yet. Add one by username above, or use the leaderboard below.")]));
+}
+async function refreshBadge() {
+  if (!account) { $("friendnote").textContent = ""; return; }
+  const mine = auth;
+  try {
+    const [f, c] = await Promise.all([api("friends", {auth:mine}), api("challenges", {auth:mine})]);
+    if (auth !== mine || !account) return;
+    const waiting = (f.incoming || []).length + (c.incoming || []).length;
+    const open = [...(c.incoming || []), ...(c.outgoing || [])]
+      .filter(x => x.state === "accepted" && x.code && x.token).length;
+    const bits = [];
+    if (waiting) bits.push(waiting + " waiting for you");
+    if (open) bits.push(open + " challenge game ready");
+    $("friendnote").textContent = bits.join(" · ");
+  } catch (e) {
+    $("friendnote").textContent = "";
+  }
+}
+function openFriends() {
+  if (!account) { $("error").textContent = "Log in to add friends and send challenges."; return; }
+  $("error").textContent = "";
+  $("lobby").hidden = true;
+  $("leaders").hidden = true;
+  $("friends").hidden = false;
+  window.scrollTo(0, 0);
+  pollFriends();
+}
+async function pollFriends() {
+  clearTimeout(friendTimer);
+  if (!account || $("friends").hidden) return;
+  await attempt(loadFriends);
+  if (!$("friends").hidden) friendTimer = setTimeout(pollFriends, 4000);
+}
 function enter(s) {
   session = s; state = null; selected = null; shown = "";
+  clearTimeout(friendTimer); friends = null; cards = null;
   location.hash = s.code + "." + s.token;
-  $("lobby").hidden = true; $("game").hidden = false;
+  $("lobby").hidden = true; $("friends").hidden = true; $("leaders").hidden = true;
+  $("game").hidden = false;
   $("board").replaceChildren(); $("promo").hidden = true;
   $("status").textContent = "Loading…";
   $("rating").textContent = "";
@@ -274,13 +475,36 @@ $("signup").onclick = () => attempt(() => accountAction("signup"));
 $("password").onkeydown = e => { if (e.key === "Enter") attempt(() => accountAction("login")); };
 $("logout").onclick = () => attempt(async () => {
   await api("logout", {auth});
-  auth = ""; localStorage.removeItem("jc-auth"); setAccount(null); loadBoard();
+  auth = ""; localStorage.removeItem("jc-auth");
+  clearTimeout(friendTimer);
+  $("friends").hidden = true; $("leaders").hidden = false; $("lobby").hidden = false;
+  setAccount(null); loadBoard();
 });
 $("resign").onclick = () => { if (confirm("Resign this game?")) attempt(async () => update(await api("resign", session))); };
 $("leave").onclick = () => {
   session = null; clearTimeout(timer); location.hash = "";
-  $("game").hidden = true; $("lobby").hidden = false; $("error").textContent = "";
+  $("game").hidden = true; $("friends").hidden = true; $("leaders").hidden = false;
+  $("lobby").hidden = false;
+  $("error").textContent = "";
+  attempt(refresh);
 };
+$("openfriends").onclick = openFriends;
+$("back").onclick = () => {
+  clearTimeout(friendTimer);
+  $("friends").hidden = true; $("leaders").hidden = false; $("lobby").hidden = false;
+  $("error").textContent = "";
+  attempt(refresh);
+};
+$("addfriend").onclick = () => attempt(async () => {
+  const name = $("friendname").value.trim();
+  if (!name) throw new Error("Type a username first.");
+  await api("friend", {auth, name});
+  $("friendname").value = "";
+  await refresh();
+  $("friendrequests").firstChild?.scrollIntoView?.({block:"nearest"});
+});
+$("friendname").onkeydown = e => { if (e.key === "Enter") $("addfriend").click(); };
+setInterval(() => { if (account && !session) attempt(refreshBadge); }, 15000);
 const [code, token] = location.hash.slice(1).split(".");
 setAccount(null);
 attempt(loadAccount);
