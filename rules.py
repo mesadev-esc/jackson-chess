@@ -1,6 +1,18 @@
 """Jackson Chess rules. Square 0 is a8, square 63 is h1. Uppercase is White."""
 
 START = list("rjbqkbnr" "pppppppp" + "." * 32 + "PPPPPPPP" "RJBQKBNR")
+STANDARD = list("rnbqkbnr" "pppppppp" + "." * 32 + "PPPPPPPP" "RNBQKBNR")
+
+VARIANTS = {"jackson": "Jackson chess", "standard": "Standard chess"}
+
+
+def start_board(variant="jackson"):
+    """The opening board of a game mode."""
+    if variant == "standard":
+        return list(STANDARD)
+    if variant == "jackson":
+        return list(START)
+    raise ValueError("Unknown game mode")
 
 ORTH = ((1, 0), (-1, 0), (0, 1), (0, -1))
 DIAG = ((1, 1), (1, -1), (-1, 1), (-1, -1))
