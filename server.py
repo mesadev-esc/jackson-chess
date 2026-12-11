@@ -1,0 +1,162 @@
+"""Jackson Chess web server. Run with: python server.py"""
+import json
+import os
+import secrets
+import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import ai
+import rules
+
+PORT = int(os.environ.get("PORT", "8000"))
+HOST = "0.0.0.0"
+PAGE = Path(__file__).with_name("index.html")
+games = {}
+lock = threading.Lock()
+
+
+class Game:
+    def __init__(self, level=None):
+        self.level = level
+        self.pos = rules.Position()
+        self.history = [self.pos.key()]
+        self.players = {}
+        self.over = None
+        self.last = None
+        self.engine = None
+        self.touched = time.time()
+
+    def seat(self, colour):
+        token = secrets.token_hex(12)
+        self.players[token] = colour
+        return token
+
+    def apply(self, move):
+        self.pos = self.pos.make(move)
+        self.history.append(self.pos.key())
+        self.last = [move[0], move[1]]
+        self.over = rules.result(self.pos, self.history)
+        self.touched = time.time()
+
+    def view(self, token):
+        colour = self.players[token]
+        turn = "w" if self.pos.white else "b"
+        ready = self.level is not None or len(self.players) == 2
+        mine = ready and not self.over and colour == turn
+        return {"board": "".join(self.pos.board), "you": colour, "turn": turn,
+                "ready": ready, "over": self.over, "last": self.last,
+                "check": self.pos.in_check(), "engine": self.engine,
+                "computer": self.level is not None,
+                "moves": self.pos.legal_moves() if mine else []}
+
+
+def computer_turn(game):
+    pos = game.pos
+    move, engine = ai.choose(pos, game.level)
+    with lock:
+        if game.pos is pos and not game.over:
+            game.engine = engine
+            game.apply(move)
+
+
+def handle(action, data):
+    with lock:
+        if action == "new":
+            for code in [c for c, g in games.items() if time.time() - g.touched > 86400]:
+                del games[code]
+            level = data.get("level")
+            if level not in (None, "easy", "medium", "hard"):
+                raise ValueError("Unknown level")
+            code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(4))
+            while code in games:
+                code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(4))
+            games[code] = game = Game(level)
+            return {"code": code, "token": game.seat("w")}
+        code = str(data.get("code", "")).upper()
+        game = games.get(code)
+        if not game:
+            raise ValueError("No game with that code")
+        if action == "join":
+            if game.level or len(game.players) >= 2:
+                raise ValueError("That game is full")
+            return {"code": code, "token": game.seat("b")}
+        token = data.get("token")
+        if token not in game.players:
+            raise ValueError("You are not in this game")
+        if action == "state":
+            return game.view(token)
+        if action == "resign" and not game.over:
+            game.over = ("White" if game.players[token] == "b" else "Black") + " wins by resignation."
+            return game.view(token)
+        if action == "move":
+            wanted = data.get("move")
+            move = next((m for m in game.view(token)["moves"] if list(m) == wanted), None)
+            if not move:
+                raise ValueError("That move is not allowed")
+            game.apply(move)
+            if game.level and not game.over:
+                threading.Thread(target=computer_turn, args=(game,), daemon=True).start()
+            return game.view(token)
+        raise ValueError("Unknown action")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _reply(self, status, body, kind="application/json; charset=utf-8"):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _api(self, action, data):
+        try:
+            self._reply(200, json.dumps(handle(action, data)).encode())
+        except (ValueError, TypeError, AttributeError, KeyError) as e:
+            self._reply(400, json.dumps({"error": str(e)}).encode())
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path == "/":
+            try:
+                self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            except OSError:
+                self._reply(500, b"index.html is missing", "text/plain; charset=utf-8")
+        elif url.path == "/api/state":
+            self._api("state", {k: v[0] for k, v in parse_qs(url.query).items()})
+        elif url.path == "/health":
+            self._reply(200, b'{"ok":true}')
+        else:
+            self._reply(404, b'{"error":"Not found"}')
+
+    def do_POST(self):
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 <= size <= 4096:
+                raise ValueError
+            data = json.loads(self.rfile.read(size) or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError
+        except (ValueError, json.JSONDecodeError):
+            return self._reply(400, b'{"error":"Bad request"}')
+        self._api(self.path.removeprefix("/api/"), data)
+
+    def log_message(self, *args):
+        pass
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+if __name__ == "__main__":
+    print("Jackson Chess")
+    print(f"  Listening on {HOST}:{PORT}")
+    print("  Stockfish:", ai.stockfish.path or "NOT FOUND (Jackson engine will be used)")
+    Server((HOST, PORT), Handler).serve_forever()

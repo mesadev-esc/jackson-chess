@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jackson Chess</title>
+<style>
+:root{color-scheme:light;--bg:#e7ecf3;--ink:#17213a;--panel:#fff;--accent:#3346a8;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#131a2c;--ink:#e8ecf7;--panel:#212b45;--accent:#f2b632;--on:#17213a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Trebuchet MS",sans-serif}
+main{width:min(100%,560px);margin:auto;padding:16px}
+h1{font:900 2.4rem/1 Futura,"Century Gothic",sans-serif;margin:8px 0 16px}
+button,input,select{font:inherit;border-radius:8px;border:2px solid var(--accent);padding:10px 14px;background:var(--panel);color:var(--ink)}
+button{cursor:pointer}
+button.main{background:var(--accent);color:var(--on)}
+:focus-visible{outline:3px solid #e0527a;outline-offset:2px}
+.row{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}
+#code{width:9em;text-transform:uppercase}
+#board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1/1;min-width:0;min-height:0;border:6px solid #17213a;border-radius:6px;overflow:hidden;container-type:inline-size}
+.sq{width:100%;height:100%;min-width:0;min-height:0;border:0;border-radius:0;padding:0;position:relative;display:grid;place-items:center;font:9.5cqw/1 "Segoe UI Symbol","Noto Sans Symbols 2",serif;background:#dfe6ee;overflow:hidden}
+.sq.dark{background:#7088ad}
+.sq.last{box-shadow:inset 0 0 0 100px #f2b63255}
+.sq.sel{box-shadow:inset 0 0 0 4px #f2b632}
+.sq.check{background:#e0527a}
+.sq.go::after{content:"";position:absolute;width:22%;height:22%;border-radius:50%;background:#17213a55}
+.sq.go.take::after{width:88%;height:88%;background:none;border:4px solid #e0527a}
+.w{color:#fff;text-shadow:0 0 2px #000,0 1px 2px #000}
+.b{color:#0c1020}
+.j{font:900 6cqw/1 Futura,"Century Gothic",sans-serif;width:76%;height:76%;border-radius:50%;display:grid;place-items:center;border:.8cqw solid #f2b632;text-shadow:none}
+.j.w{background:#fff;color:#17213a}
+.j.b{background:#17213a;color:#fff}
+[hidden]{display:none!important}
+@media(max-width:380px){main{padding:10px}h1{font-size:2rem}}
+</style>
+</head>
+<body>
+<main>
+<h1>Jackson Chess</h1>
+<section id="lobby">
+  <p>Jackson can jump to any empty square. It captures and gives check like a queen.</p>
+  <div class="row"><button class="main" id="host">Host an online game</button></div>
+  <div class="row"><input id="code" maxlength="8" placeholder="Game code" aria-label="Game code"><button id="join">Join game</button></div>
+  <div class="row">
+    <select id="level" aria-label="Computer strength"><option>easy</option><option selected>medium</option><option>hard</option></select>
+    <button id="solo">Play the computer</button>
+  </div>
+</section>
+<section id="game" hidden>
+  <p id="status" role="status"></p>
+  <div id="board"></div>
+  <div class="row" id="promo" hidden></div>
+  <div class="row"><button id="resign">Resign</button><button id="leave">Back to menu</button></div>
+</section>
+<p id="error" role="alert"></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const GLYPH = {k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
+const NAMES = {k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn",j:"Jackson"};
+let session = null, state = null, selected = null, timer = null, shown = "";
+
+async function api(action, data) {
+  let res;
+  try {
+    res = action === "state"
+      ? await fetch("/api/state?" + new URLSearchParams(data), {headers:{"Accept":"application/json"}})
+      : await fetch("/api/" + action, {
+          method:"POST",
+          headers:{"Content-Type":"application/json","Accept":"application/json"},
+          body:JSON.stringify(data)
+        });
+  } catch (e) {
+    throw new Error("Can't reach the Jackson Chess server. Check your connection and try again.");
+  }
+
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    throw new Error("The server returned an invalid response (" + res.status + ").");
+  }
+  if (!res.ok) throw new Error(json.error || "Server error: " + res.status);
+  return json;
+}
+async function attempt(fn) {
+  try { $("error").textContent = ""; await fn(); }
+  catch (e) { $("error").textContent = e.message; }
+}
+function enter(s) {
+  session = s; state = null; selected = null; shown = "";
+  location.hash = s.code + "." + s.token;
+  $("lobby").hidden = true; $("game").hidden = false;
+  $("board").replaceChildren(); $("promo").hidden = true;
+  $("status").textContent = "Loading…";
+  poll();
+}
+async function poll() {
+  clearTimeout(timer);
+  const mine = session;
+  if (!mine) return;
+  await attempt(async () => {
+    const next = await api("state", mine);
+    if (session === mine) update(next);
+  });
+  if (session === mine) { clearTimeout(timer); timer = setTimeout(poll, 800); }
+}
+function update(next) {
+  const text = JSON.stringify(next);
+  if (text === shown) return;
+  shown = text; state = next; selected = null; $("promo").hidden = true;
+  render();
+}
+function render() {
+  const s = state, flip = s.you === "b";
+  const side = s.you === "w" ? "White" : "Black";
+  $("status").textContent = s.over ? s.over
+    : !s.ready ? "Game code " + session.code + ". Share this code with your opponent."
+    : (s.turn === s.you ? "Your move" : s.computer ? "Computer is thinking" : "Opponent's move")
+      + " (you are " + side + ")" + (s.check ? ". Check!" : "")
+      + (s.engine ? " Last computer move: " + s.engine + "." : "");
+  $("resign").hidden = !!s.over || !s.ready;
+  const cells = [];
+  for (let i = 0; i < 64; i++) {
+    const sq = flip ? 63 - i : i, p = s.board[sq], el = document.createElement("button");
+    const kind = p.toLowerCase(), colour = p === kind ? "b" : "w";
+    el.className = "sq" + ((Math.floor(sq / 8) + sq % 8) % 2 ? " dark" : "");
+    if (s.last?.includes(sq)) el.classList.add("last");
+    if (selected === sq) el.classList.add("sel");
+    if (s.check && p === (s.turn === "w" ? "K" : "k")) el.classList.add("check");
+    if (s.moves.some(m => m[0] === selected && m[1] === sq)) {
+      el.classList.add("go");
+      if (p !== ".") el.classList.add("take");
+    }
+    if (p !== ".") {
+      const piece = document.createElement("span");
+      piece.className = (kind === "j" ? "j " : "") + colour;
+      piece.textContent = kind === "j" ? "J" : GLYPH[kind] + "\uFE0E";
+      el.append(piece);
+    }
+    el.setAttribute("aria-label", "abcdefgh"[sq % 8] + (8 - Math.floor(sq / 8)) +
+      (p === "." ? "" : " " + (colour === "w" ? "white " : "black ") + NAMES[kind]));
+    el.onclick = () => click(sq);
+    cells.push(el);
+  }
+  $("board").replaceChildren(...cells);
+}
+function click(sq) {
+  $("promo").hidden = true;
+  const options = state.moves.filter(m => m[0] === selected && m[1] === sq);
+  if (options.length === 1) return send(options[0]);
+  if (options.length > 1) {
+    $("promo").replaceChildren(...options.map(m => {
+      const b = document.createElement("button");
+      b.textContent = "Promote to " + NAMES[m[2]];
+      b.onclick = () => send(m);
+      return b;
+    }));
+    $("promo").hidden = false;
+    return;
+  }
+  selected = state.moves.some(m => m[0] === sq) ? sq : null;
+  render();
+}
+function send(move) {
+  $("promo").hidden = true;
+  attempt(async () => update(await api("move", {...session, move})));
+}
+$("host").onclick = () => attempt(async () => enter(await api("new", {})));
+$("solo").onclick = () => attempt(async () => enter(await api("new", {level:$("level").value})));
+$("join").onclick = () => attempt(async () => enter(await api("join", {code:$("code").value.trim()})));
+$("resign").onclick = () => { if (confirm("Resign this game?")) attempt(async () => update(await api("resign", session))); };
+$("leave").onclick = () => {
+  session = null; clearTimeout(timer); location.hash = "";
+  $("game").hidden = true; $("lobby").hidden = false; $("error").textContent = "";
+};
+const [code, token] = location.hash.slice(1).split(".");
+if (token) enter({code, token});
+</script>
+</body>
+</html>
