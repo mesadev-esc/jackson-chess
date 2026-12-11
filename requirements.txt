@@ -1,6 +1,4 @@
 # pymongo is imported only when MONGODB_URI is set, to keep player data across
-deploys. Everything else uses the Python standard library.
-# dnspython is needed by mongodb+srv:// addresses. pymongo usually brings it,
-# but an old version does not, so ask for it here.
+# deploys. Everything else uses the Python standard library. 
 pymongo>=4.6
 dnspython>=2.0
