@@ -31,6 +31,7 @@ class Game:
         self.over = None
         self.last = None
         self.engine = None
+        self.challenge = None
         self.touched = time.time()
 
     def seat(self, colour, user=None):
@@ -57,6 +58,9 @@ class Game:
         if score is None or not white or not black:
             return
         self.rated = accounts.apply_result(white, black, score) or None
+        if self.challenge:
+            accounts.challenge_drop(self.challenge)
+            self.challenge = None
 
     def view(self, token):
         colour = self.players[token]
@@ -98,6 +102,25 @@ def computer_turn(game):
             game.apply(move)
 
 
+def new_code():
+    code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(4))
+    while code in games:
+        code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(4))
+    return code
+
+
+def start_challenge(cid, first, second):
+    """Open the rated game an accepted challenge asked for."""
+    with lock:
+        code = new_code()
+        games[code] = game = Game(None)
+        game.challenge = cid
+        seats = {first["key"]: game.seat("w", first["name"]),
+                 second["key"]: game.seat("b", second["name"])}
+    accounts.challenge_attach(cid, code, seats)
+    return {"code": code, "token": seats[second["key"]]}
+
+
 def handle(action, data):
     if action == "signup":
         return accounts.signup(data.get("username"), data.get("password"))
@@ -109,7 +132,31 @@ def handle(action, data):
     if action == "me":
         return {"account": accounts.account(data.get("auth"))}
     if action == "leaderboard":
-        return {"rows": accounts.leaderboard()}
+        return {"rows": accounts.leaderboard(auth=data.get("auth"))}
+    if action == "friends":
+        return accounts.friends_of(data.get("auth"))
+    if action == "friend":
+        return accounts.friend_request(data.get("auth"), data.get("name"))
+    if action == "friend-answer":
+        return accounts.friend_answer(data.get("auth"), data.get("name"), bool(data.get("accept")))
+    if action == "friend-cancel":
+        return accounts.friend_cancel(data.get("auth"), data.get("name"))
+    if action == "friend-remove":
+        return accounts.friend_remove(data.get("auth"), data.get("name"))
+    if action == "challenge":
+        return accounts.challenge_new(data.get("auth"), data.get("name"))
+    if action == "challenges":
+        return accounts.challenges_of(data.get("auth"))
+    if action == "challenge-answer":
+        auth, cid = data.get("auth"), str(data.get("id") or "")
+        if data.get("accept"):
+            open_game = accounts.challenge_answer(auth, cid, True)
+            return start_challenge(cid, {"key": open_game["from_key"], "name": open_game["from"]},
+                                   {"key": open_game["to_key"], "name": open_game["to"]})
+        accounts.challenge_answer(auth, cid, False)
+        return {"ok": True}
+    if action == "challenge-cancel":
+        return accounts.challenge_cancel(data.get("auth"), str(data.get("id") or ""))
     with lock:
         if action == "new":
             for code in [c for c, g in games.items() if time.time() - g.touched > 86400]:
@@ -117,9 +164,7 @@ def handle(action, data):
             level = data.get("level")
             if level not in (None, "easy", "medium", "hard"):
                 raise ValueError("Unknown level")
-            code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(4))
-            while code in games:
-                code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(4))
+            code = new_code()
             games[code] = game = Game(level)
             return {"code": code, "token": game.seat("w", accounts.name_of(data.get("auth")))}
         code = str(data.get("code", "")).upper()

@@ -1,7 +1,9 @@
-"""Accounts: usernames, passwords, sessions, Elo ratings and the leaderboard.
+"""Accounts: usernames, passwords, sessions, Elo ratings, leaderboard, friends.
 
-Passwords are stored as salted PBKDF2-SHA256 hashes. Everything lives in one
-JSON file so it survives a server restart. Set ACCOUNTS_PATH to move that file.
+Also holds friend requests and game challenges, so a challenge can be viewed and
+answered later. Passwords are stored as salted PBKDF2-SHA256 hashes. Everything
+lives in one JSON file so it survives a server restart. Set ACCOUNTS_PATH to
+move that file.
 """
 import hashlib
 import hmac
@@ -15,11 +17,13 @@ from pathlib import Path
 START_ELO = 350
 FLOOR_ELO = 100
 K_FACTOR = 20          # chess.com moves an established rating by about this much
+CHALLENGE_EDGE = 7 * 86400   # a challenge card lasts a week
 STORE = Path(os.environ.get("ACCOUNTS_PATH") or Path(__file__).with_name("accounts.json"))
 
 lock = threading.RLock()
 users = {}             # lower-case username -> record
 sessions = {}          # token -> lower-case username
+challenges = {}        # id -> challenge record
 loaded = False
 
 
@@ -36,16 +40,22 @@ def _load():
         return
     for key, rec in (data.get("users") or {}).items():
         if isinstance(rec, dict) and isinstance(rec.get("hash"), str):
+            rec.setdefault("friends", [])
+            rec.setdefault("requests", [])
             users[key] = rec
     for token, key in (data.get("sessions") or {}).items():
         if key in users:
             sessions[token] = key
+    for cid, rec in (data.get("challenges") or {}).items():
+        if isinstance(rec, dict) and rec.get("from") in users and rec.get("to") in users:
+            challenges[cid] = rec
 
 
 def _save():
     tmp = STORE.with_suffix(".tmp")
     try:
-        tmp.write_text(json.dumps({"users": users, "sessions": sessions}, indent=1))
+        tmp.write_text(json.dumps({"users": users, "sessions": sessions,
+                                   "challenges": challenges}, indent=1))
         os.replace(tmp, STORE)
     except OSError as e:
         print("Could not save accounts:", e)
@@ -93,7 +103,8 @@ def signup(username, password):
         salt = secrets.token_hex(16)
         users[key] = {"name": name, "salt": salt, "hash": _hash(password, salt),
                       "elo": START_ELO, "wins": 0, "losses": 0, "draws": 0,
-                      "games": 0, "created": int(time.time())}
+                      "games": 0, "created": int(time.time()),
+                      "friends": [], "requests": []}
         return _enter(key)
 
 
@@ -176,8 +187,230 @@ def apply_result(white, black, score):
         return {a["name"]: delta_a, b["name"]: delta_b}
 
 
-def leaderboard(limit=20):
+def leaderboard(limit=20, auth=None):
+    """Top players. With auth, every row says how that player relates to you."""
     with lock:
         _load()
+        me = sessions.get(str(auth or ""))
         rows = sorted(users.values(), key=lambda r: (-r["elo"], -r["games"], r["name"].lower()))
-        return [_public(r) for r in rows[:limit]]
+        out = []
+        for rec in rows[:limit]:
+            row = _public(rec)
+            if me:
+                row["relation"] = _relation(me, _key(rec["name"]))
+            out.append(row)
+        return out
+
+
+# --- friends ---------------------------------------------------------------
+
+def _relation(me, other):
+    """How me sees other: self, friend, incoming, sent or none."""
+    if me == other:
+        return "self"
+    rec = users.get(me)
+    if not rec:
+        return "none"
+    if other in rec["friends"]:
+        return "friend"
+    if other in rec["requests"]:
+        return "incoming"
+    if me in users[other]["requests"]:
+        return "sent"
+    return "none"
+
+
+def _logged_in(token):
+    key = sessions.get(str(token or ""))
+    rec = users.get(key)
+    if not rec:
+        raise ValueError("Log in first.")
+    return key, rec
+
+
+def _other_name(token, name):
+    me_key, me = _logged_in(token)
+    other = users.get(_key(name))
+    if not other:
+        raise ValueError("No player with that name.")
+    return me_key, me, _key(other["name"]), other
+
+
+def friends_of(token):
+    """Your friends and the requests that wait for you or for them."""
+    with lock:
+        _load()
+        key, me = _logged_in(token)
+        friends = [dict(_public(users[k]), relation="friend")
+                   for k in me["friends"] if k in users]
+        incoming = [dict(_public(users[k]), relation="incoming") for k in me["requests"] if k in users]
+        outgoing = [dict(_public(users[k]), relation="sent")
+                    for k in users if key in users[k]["requests"]]
+        friends.sort(key=lambda r: r["name"].lower())
+        return {"friends": friends, "incoming": incoming, "outgoing": outgoing}
+
+
+def friend_request(token, name):
+    """Ask a player to be friends. If they asked you first, you become friends."""
+    with lock:
+        _load()
+        my_key, me, other_key, other = _other_name(token, name)
+        rel = _relation(my_key, other_key)
+        if rel == "self":
+            raise ValueError("That is you.")
+        if rel == "friend":
+            raise ValueError("You are already friends with " + other["name"] + ".")
+        if rel == "sent":
+            raise ValueError("You already asked " + other["name"] + ".")
+        if rel == "incoming":
+            return friend_answer(token, other["name"], True)
+        other["requests"].append(my_key)
+        _save()
+        return {"relation": "sent"}
+
+
+def friend_answer(token, name, accept):
+    """Accept or decline a friend request that another player sent to you."""
+    with lock:
+        _load()
+        my_key, me, other_key, other = _other_name(token, name)
+        if other_key not in me["requests"]:
+            raise ValueError("That request is gone.")
+        me["requests"].remove(other_key)
+        if accept:
+            if other_key not in me["friends"]:
+                me["friends"].append(other_key)
+            if my_key not in other["friends"]:
+                other["friends"].append(my_key)
+        _save()
+        return {"relation": "friend" if accept else "none"}
+
+
+def friend_cancel(token, name):
+    """Take back a friend request that you sent."""
+    with lock:
+        _load()
+        my_key, me, other_key, other = _other_name(token, name)
+        if my_key in other["requests"]:
+            other["requests"].remove(my_key)
+            _save()
+        return {"relation": "none"}
+
+
+def friend_remove(token, name):
+    with lock:
+        _load()
+        my_key, me, other_key, other = _other_name(token, name)
+        for rec, gone in ((me, other_key), (other, my_key)):
+            if gone in rec["friends"]:
+                rec["friends"].remove(gone)
+        _save()
+        return {"relation": "none"}
+
+
+# --- challenges ------------------------------------------------------------
+
+def challenge_new(token, name):
+    """Invite a friend to a rated game. You play White."""
+    with lock:
+        _load()
+        my_key, me, other_key, other = _other_name(token, name)
+        if my_key != other_key and other_key not in me["friends"]:
+            raise ValueError("You can challenge your friends only.")
+        if my_key == other_key:
+            raise ValueError("That is you.")
+        for card in challenges.values():
+            if (card.get("state") == "pending" and card["from"] == my_key
+                    and card["to"] == other_key):
+                raise ValueError("You already challenged " + other["name"] + ".")
+        cid = secrets.token_hex(6)
+        challenges[cid] = {"id": cid, "from": my_key, "to": other_key, "state": "pending",
+                           "code": None, "seats": {}, "created": int(time.time())}
+        _save()
+        return {"id": cid}
+
+
+def _card(card, key):
+    """One challenge card, seen from the player who asked (key is my_key)."""
+    mine = card["from"] == key
+    other = users.get(card["to"] if mine else card["from"])
+    out = {"id": card["id"], "state": card.get("state", "pending"),
+           "created": card.get("created", 0), "mine": mine,
+           "name": other["name"] if other else "?",
+           "elo": other["elo"] if other else START_ELO}
+    if card.get("state") == "accepted":
+        out["code"] = card.get("code")
+        out["token"] = (card.get("seats") or {}).get(key)
+    return out
+
+
+def challenges_of(token):
+    """Challenge cards waiting for you and the ones you sent."""
+    with lock:
+        _load()
+        key, me = _logged_in(token)
+        now = int(time.time())
+        for cid in [c for c, r in challenges.items()
+                    if now - int(r.get("created", 0)) > CHALLENGE_EDGE]:
+            del challenges[cid]
+        incoming, outgoing = [], []
+        for card in challenges.values():
+            if card["to"] == key:
+                incoming.append(_card(card, key))
+            elif card["from"] == key:
+                outgoing.append(_card(card, key))
+        incoming.sort(key=lambda c: -c["created"])
+        outgoing.sort(key=lambda c: -c["created"])
+        return {"incoming": incoming, "outgoing": outgoing}
+
+
+def challenge_answer(token, cid, accept):
+    """Accept or decline a challenge that was sent to you.
+
+    Returns the two player names and keys when accepted, else None.
+    """
+    with lock:
+        _load()
+        key, me = _logged_in(token)
+        card = challenges.get(str(cid or ""))
+        if not card or card["to"] != key or card.get("state") != "pending":
+            raise ValueError("That challenge is no longer open.")
+        if not accept:
+            del challenges[str(cid)]
+            _save()
+            return None
+        card["state"] = "accepted"
+        _save()
+        return {"from_key": card["from"], "from": users[card["from"]]["name"],
+                "to_key": card["to"], "to": users[card["to"]]["name"]}
+
+
+def challenge_attach(cid, code, seats):
+    """Save the game code and both seat tokens on an accepted challenge."""
+    with lock:
+        _load()
+        card = challenges.get(str(cid or ""))
+        if not card:
+            return
+        card["code"], card["seats"] = code, seats
+        _save()
+
+
+def challenge_drop(cid):
+    """Forget a challenge, for example when its game is over."""
+    with lock:
+        _load()
+        if challenges.pop(str(cid or ""), None):
+            _save()
+
+
+def challenge_cancel(token, cid):
+    """Take back a challenge that you sent, or dismiss one you were sent."""
+    with lock:
+        _load()
+        key, me = _logged_in(token)
+        card = challenges.get(str(cid or ""))
+        if card and key in (card["from"], card["to"]) and card.get("state") == "pending":
+            del challenges[str(cid)]
+            _save()
+        return {"ok": True}
