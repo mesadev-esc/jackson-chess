@@ -236,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
             self._api(url.path.removeprefix("/api/"),
                       {k: v[0] for k, v in parse_qs(url.query).items()})
         elif url.path == "/health":
-            self._reply(200, b'{"ok":true}')
+            self._reply(200, json.dumps({"ok": True, "data": store.status()}).encode())
         else:
             self._reply(404, b'{"error":"Not found"}')
 
@@ -265,5 +265,7 @@ if __name__ == "__main__":
     print("Jackson Chess")
     print(f"  Listening on {HOST}:{PORT}")
     print("  Stockfish:", ai.stockfish.path or "NOT FOUND (Jackson engine will be used)")
-    print("  Data:", store.backend())
+    print("  Data:", store.backend(), flush=True)
+    store.load()
+    print("  Data check:", json.dumps(store.status()), flush=True)
     Server((HOST, PORT), Handler).serve_forever()
