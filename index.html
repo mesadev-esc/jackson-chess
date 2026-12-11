@@ -11,12 +11,24 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Trebuchet MS",sans-serif}
 main{width:min(100%,560px);margin:auto;padding:16px}
 h1{font:900 2.4rem/1 Futura,"Century Gothic",sans-serif;margin:8px 0 16px}
+h2{font:700 1.05rem/1.3 Futura,"Century Gothic",sans-serif;margin:24px 0 8px;letter-spacing:.06em;text-transform:uppercase}
 button,input,select{font:inherit;border-radius:8px;border:2px solid var(--accent);padding:10px 14px;background:var(--panel);color:var(--ink)}
 button{cursor:pointer}
 button.main{background:var(--accent);color:var(--on)}
 :focus-visible{outline:3px solid #e0527a;outline-offset:2px}
-.row{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}
+.row{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap;align-items:center}
+.row input{flex:1 1 8em;min-width:0}
 #code{width:9em;text-transform:uppercase}
+#signed{justify-content:space-between}
+#whoami{font-weight:700}
+.rating{margin:8px 0;font-size:.95rem}
+.rating b{font-weight:700}
+#rank{list-style:none;padding:0;margin:0;font-variant-numeric:tabular-nums}
+#rank li{display:grid;grid-template-columns:2.2em 1fr auto auto;gap:10px;align-items:baseline;padding:6px 8px;border-radius:6px}
+#rank li:nth-child(odd){background:var(--panel)}
+#rank li.me{outline:2px solid var(--accent)}
+#rank .elo{font-weight:700}
+#rank .rec{font-size:.82rem;opacity:.75}
 #board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1/1;min-width:0;min-height:0;border:6px solid #17213a;border-radius:6px;overflow:hidden;container-type:inline-size}
 .sq{width:100%;height:100%;min-width:0;min-height:0;border:0;border-radius:0;padding:0;position:relative;display:grid;place-items:center;font:9.5cqw/1 "Segoe UI Symbol","Noto Sans Symbols 2",serif;background:#dfe6ee;overflow:hidden}
 .sq.dark{background:#7088ad}
@@ -37,8 +49,22 @@ button.main{background:var(--accent);color:var(--on)}
 <body>
 <main>
 <h1>Jackson Chess</h1>
+<section id="account">
+  <p id="who">Log in to play rated games and appear on the leaderboard.</p>
+  <div class="row" id="authform">
+    <input id="username" autocomplete="username" maxlength="16" placeholder="Username" aria-label="Username">
+    <input id="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+  </div>
+  <div class="row" id="authbuttons">
+    <button class="main" id="signin">Log in</button><button id="signup">Sign up</button>
+  </div>
+  <div class="row" id="signed" hidden>
+    <span id="whoami"></span><button id="logout">Log out</button>
+  </div>
+</section>
 <section id="lobby">
   <p>Jackson can jump to any empty square. It captures and gives check like a queen.</p>
+  <p>Online games between two logged-in players change your elo. Games against the computer never change it.</p>
   <div class="row"><button class="main" id="host">Host an online game</button></div>
   <div class="row"><input id="code" maxlength="8" placeholder="Game code" aria-label="Game code"><button id="join">Join game</button></div>
   <div class="row">
@@ -46,9 +72,14 @@ button.main{background:var(--accent);color:var(--on)}
     <button id="solo">Play the computer</button>
   </div>
 </section>
+<section id="leaders">
+  <h2>Leaderboard</h2>
+  <ol id="rank"></ol>
+</section>
 <section id="game" hidden>
   <p id="status" role="status"></p>
   <div id="board"></div>
+  <p id="rating" class="rating"></p>
   <div class="row" id="promo" hidden></div>
   <div class="row"><button id="resign">Resign</button><button id="leave">Back to menu</button></div>
 </section>
@@ -58,13 +89,15 @@ button.main{background:var(--accent);color:var(--on)}
 const $ = id => document.getElementById(id);
 const GLYPH = {k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
 const NAMES = {k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn",j:"Jackson"};
+const GETS = new Set(["state", "me", "leaderboard"]);
 let session = null, state = null, selected = null, timer = null, shown = "";
+let auth = localStorage.getItem("jc-auth") || "", account = null;
 
 async function api(action, data) {
   let res;
   try {
-    res = action === "state"
-      ? await fetch("/api/state?" + new URLSearchParams(data), {headers:{"Accept":"application/json"}})
+    res = GETS.has(action)
+      ? await fetch("/api/" + action + "?" + new URLSearchParams(data), {headers:{"Accept":"application/json"}})
       : await fetch("/api/" + action, {
           method:"POST",
           headers:{"Content-Type":"application/json","Accept":"application/json"},
@@ -87,12 +120,66 @@ async function attempt(fn) {
   try { $("error").textContent = ""; await fn(); }
   catch (e) { $("error").textContent = e.message; }
 }
+function setAccount(next) {
+  account = next;
+  $("signed").hidden = !account;
+  $("authform").hidden = !!account;
+  $("authbuttons").hidden = !!account;
+  $("who").hidden = !!account;
+  if (account) {
+    $("whoami").textContent = account.name + " · elo " + account.elo +
+      " · " + account.wins + "W " + account.losses + "L " + account.draws + "D";
+  }
+}
+async function loadAccount() {
+  const saved = auth;
+  if (!saved) return setAccount(null);
+  const r = await api("me", {auth:saved});
+  if (auth !== saved) return;
+  if (!r.account) { auth = ""; localStorage.removeItem("jc-auth"); }
+  setAccount(r.account);
+}
+async function accountAction(action) {
+  const r = await api(action, {username:$("username").value.trim(), password:$("password").value});
+  auth = r.token;
+  localStorage.setItem("jc-auth", auth);
+  $("password").value = "";
+  setAccount(r);
+  if (session) poll();
+  loadBoard();
+}
+async function loadBoard() {
+  const r = await api("leaderboard", {});
+  const rows = r.rows || [];
+  const rank = $("rank");
+  if (!rows.length) {
+    const li = document.createElement("li");
+    li.textContent = "No rated players yet. Be the first.";
+    li.style.gridTemplateColumns = "1fr";
+    return rank.replaceChildren(li);
+  }
+  rank.replaceChildren(...rows.map((p, i) => {
+    const li = document.createElement("li");
+    if (account && p.name.toLowerCase() === account.name.toLowerCase()) li.className = "me";
+    const no = document.createElement("span"), name = document.createElement("span");
+    const elo = document.createElement("span"), rec = document.createElement("span");
+    no.textContent = (i + 1) + ".";
+    name.textContent = p.name;
+    elo.className = "elo";
+    elo.textContent = p.elo;
+    rec.className = "rec";
+    rec.textContent = p.wins + "W " + p.losses + "L " + p.draws + "D";
+    li.append(no, name, elo, rec);
+    return li;
+  }));
+}
 function enter(s) {
   session = s; state = null; selected = null; shown = "";
   location.hash = s.code + "." + s.token;
   $("lobby").hidden = true; $("game").hidden = false;
   $("board").replaceChildren(); $("promo").hidden = true;
   $("status").textContent = "Loading…";
+  $("rating").textContent = "";
   poll();
 }
 async function poll() {
@@ -111,6 +198,18 @@ function update(next) {
   shown = text; state = next; selected = null; $("promo").hidden = true;
   render();
 }
+function ratingLine(s) {
+  if (!s.you_name) {
+    return "You are playing as a guest. Log in to play rated games. Bots never change your elo.";
+  }
+  const changed = s.change !== null && s.change !== undefined;
+  const before = changed ? s.elo - s.change : s.elo;
+  let line = s.you_name + ": elo " + before;
+  if (changed) line += " → " + s.elo + " (" + (s.change >= 0 ? "+" : "") + s.change + ")";
+  if (s.rival) line += " · opponent " + s.rival.name + ": elo " + s.rival.elo;
+  if (s.computer) line += " · Bots do not change elo.";
+  return line;
+}
 function render() {
   const s = state, flip = s.you === "b";
   const side = s.you === "w" ? "White" : "Black";
@@ -119,6 +218,7 @@ function render() {
     : (s.turn === s.you ? "Your move" : s.computer ? "Computer is thinking" : "Opponent's move")
       + " (you are " + side + ")" + (s.check ? ". Check!" : "")
       + (s.engine ? " Last computer move: " + s.engine + "." : "");
+  $("rating").textContent = ratingLine(s);
   $("resign").hidden = !!s.over || !s.ready;
   const cells = [];
   for (let i = 0; i < 64; i++) {
@@ -166,15 +266,25 @@ function send(move) {
   $("promo").hidden = true;
   attempt(async () => update(await api("move", {...session, move})));
 }
-$("host").onclick = () => attempt(async () => enter(await api("new", {})));
+$("host").onclick = () => attempt(async () => enter(await api("new", {auth})));
 $("solo").onclick = () => attempt(async () => enter(await api("new", {level:$("level").value})));
-$("join").onclick = () => attempt(async () => enter(await api("join", {code:$("code").value.trim()})));
+$("join").onclick = () => attempt(async () => enter(await api("join", {code:$("code").value.trim(), auth})));
+$("signin").onclick = () => attempt(() => accountAction("login"));
+$("signup").onclick = () => attempt(() => accountAction("signup"));
+$("password").onkeydown = e => { if (e.key === "Enter") attempt(() => accountAction("login")); };
+$("logout").onclick = () => attempt(async () => {
+  await api("logout", {auth});
+  auth = ""; localStorage.removeItem("jc-auth"); setAccount(null); loadBoard();
+});
 $("resign").onclick = () => { if (confirm("Resign this game?")) attempt(async () => update(await api("resign", session))); };
 $("leave").onclick = () => {
   session = null; clearTimeout(timer); location.hash = "";
   $("game").hidden = true; $("lobby").hidden = false; $("error").textContent = "";
 };
 const [code, token] = location.hash.slice(1).split(".");
+setAccount(null);
+attempt(loadAccount);
+attempt(loadBoard);
 if (token) enter({code, token});
 </script>
 </body>

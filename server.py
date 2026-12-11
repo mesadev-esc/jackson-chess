@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import accounts
 import ai
 import rules
 
@@ -25,14 +26,17 @@ class Game:
         self.pos = rules.Position()
         self.history = [self.pos.key()]
         self.players = {}
+        self.users = {}
+        self.rated = None
         self.over = None
         self.last = None
         self.engine = None
         self.touched = time.time()
 
-    def seat(self, colour):
+    def seat(self, colour, user=None):
         token = secrets.token_hex(12)
         self.players[token] = colour
+        self.users[token] = user
         return token
 
     def apply(self, move):
@@ -40,18 +44,49 @@ class Game:
         self.history.append(self.pos.key())
         self.last = [move[0], move[1]]
         self.over = rules.result(self.pos, self.history)
+        self.rate()
         self.touched = time.time()
+
+    def rate(self):
+        """Rate an online game between two logged-in players. Bots are not rated."""
+        if self.rated is not None or self.level is not None or not self.over:
+            return
+        score = outcome(self.over)
+        seats = {colour: self.users.get(token) for token, colour in self.players.items()}
+        white, black = seats.get("w"), seats.get("b")
+        if score is None or not white or not black:
+            return
+        self.rated = accounts.apply_result(white, black, score) or None
 
     def view(self, token):
         colour = self.players[token]
         turn = "w" if self.pos.white else "b"
         ready = self.level is not None or len(self.players) == 2
         mine = ready and not self.over and colour == turn
+        user = self.users.get(token)
+        other = next((t for t in self.players if t != token), None)
+        rival = self.users.get(other) if other else None
         return {"board": "".join(self.pos.board), "you": colour, "turn": turn,
                 "ready": ready, "over": self.over, "last": self.last,
                 "check": self.pos.in_check(), "engine": self.engine,
                 "computer": self.level is not None,
-                "moves": self.pos.legal_moves() if mine else []}
+                "moves": self.pos.legal_moves() if mine else [],
+                "you_name": user, "elo": accounts.elo_of(user),
+                "rival": accounts.public_by_name(rival),
+                "change": (self.rated or {}).get(user)}
+
+
+def outcome(text):
+    """Turn a result message into a White score: 1 win, 0.5 draw, 0 loss."""
+    if not text:
+        return None
+    if text.startswith("Draw"):
+        return 0.5
+    if "White wins" in text:
+        return 1.0
+    if "Black wins" in text:
+        return 0.0
+    return None
 
 
 def computer_turn(game):
@@ -64,6 +99,17 @@ def computer_turn(game):
 
 
 def handle(action, data):
+    if action == "signup":
+        return accounts.signup(data.get("username"), data.get("password"))
+    if action == "login":
+        return accounts.login(data.get("username"), data.get("password"))
+    if action == "logout":
+        accounts.logout(data.get("auth"))
+        return {"ok": True}
+    if action == "me":
+        return {"account": accounts.account(data.get("auth"))}
+    if action == "leaderboard":
+        return {"rows": accounts.leaderboard()}
     with lock:
         if action == "new":
             for code in [c for c, g in games.items() if time.time() - g.touched > 86400]:
@@ -75,7 +121,7 @@ def handle(action, data):
             while code in games:
                 code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(4))
             games[code] = game = Game(level)
-            return {"code": code, "token": game.seat("w")}
+            return {"code": code, "token": game.seat("w", accounts.name_of(data.get("auth")))}
         code = str(data.get("code", "")).upper()
         game = games.get(code)
         if not game:
@@ -83,7 +129,10 @@ def handle(action, data):
         if action == "join":
             if game.level or len(game.players) >= 2:
                 raise ValueError("That game is full")
-            return {"code": code, "token": game.seat("b")}
+            user = accounts.name_of(data.get("auth"))
+            if user and user in game.users.values():
+                raise ValueError("You cannot join your own game")
+            return {"code": code, "token": game.seat("b", user)}
         token = data.get("token")
         if token not in game.players:
             raise ValueError("You are not in this game")
@@ -91,6 +140,7 @@ def handle(action, data):
             return game.view(token)
         if action == "resign" and not game.over:
             game.over = ("White" if game.players[token] == "b" else "Black") + " wins by resignation."
+            game.rate()
             return game.view(token)
         if action == "move":
             wanted = data.get("move")
@@ -127,8 +177,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             except OSError:
                 self._reply(500, b"index.html is missing", "text/plain; charset=utf-8")
-        elif url.path == "/api/state":
-            self._api("state", {k: v[0] for k, v in parse_qs(url.query).items()})
+        elif url.path in ("/api/state", "/api/me", "/api/leaderboard"):
+            self._api(url.path.removeprefix("/api/"),
+                      {k: v[0] for k, v in parse_qs(url.query).items()})
         elif url.path == "/health":
             self._reply(200, b'{"ok":true}')
         else:
@@ -137,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 <= size <= 4096:
+            if not 0 <= size <= 8192:
                 raise ValueError
             data = json.loads(self.rfile.read(size) or b"{}")
             if not isinstance(data, dict):
