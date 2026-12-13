@@ -144,6 +144,11 @@ const GLYPH = {k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
 const NAMES = {k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn",j:"Jackson"};
 const MODES = {jackson:"Jackson chess", standard:"Standard chess"};
 const modeName = v => MODES[v] || "Jackson chess";
+// Where the game server is. The page can be put on another site (for example Vercel),
+// so the calls carry the full address of the server. Change this line if the server moves.
+// A page opened on your own computer calls the local server instead.
+const SERVER = ["localhost", "127.0.0.1", "0.0.0.0"].includes(location.hostname)
+  ? "" : "https://jackson-chess.onrender.com";
 const GETS = new Set(["state", "me", "leaderboard"]);
 let session = null, state = null, selected = null, timer = null, shown = "";
 let auth = localStorage.getItem("jc-auth") || "", account = null;
@@ -152,10 +157,11 @@ let bannerClosed = false;
 
 async function api(action, data) {
   let res;
+  const url = SERVER + "/api/" + action;
   try {
     res = GETS.has(action)
-      ? await fetch("/api/" + action + "?" + new URLSearchParams(data), {headers:{"Accept":"application/json"}})
-      : await fetch("/api/" + action, {
+      ? await fetch(url + "?" + new URLSearchParams(data), {headers:{"Accept":"application/json"}})
+      : await fetch(url, {
           method:"POST",
           headers:{"Content-Type":"application/json","Accept":"application/json"},
           body:JSON.stringify(data)
