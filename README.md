@@ -19,6 +19,21 @@ The server binds to `0.0.0.0` and reads Render's `PORT` environment variable aut
 
 **Important:** Render's standard Web Service deployment is connected to a Git repository or public repository URL; it does not deploy a Python web service by simply dragging a ZIP onto a static-site upload page. The ZIP is ready to extract and push to GitHub. Do not choose Static Site because it cannot run this Python game server.
 
+## Put the page on Vercel (many links, one server)
+
+The page can live on Vercel. The game server stays on Render, because the server holds the games and the accounts. Every Vercel site then calls that one server, so all links share the same accounts, elo and leaderboard. Two players can also use two different links in the same game.
+
+Do not make a second copy of the server for a second link. Each copy saves the whole player document to Atlas, so the last copy to save would remove the other copy's players.
+
+1. Keep the Render service as the only server. Its address is the `SERVER` constant near the top of the script in `index.html`. Change that one line if the service moves.
+2. In Vercel choose **Add New → Project**, import the same GitHub repository, and set **Root Directory** to the folder that holds `index.html`. Use **Framework Preset: Other** and **Output Directory: `.`**. Leave the build command empty.
+3. Vercel gives each project one link (`name.vercel.app`). For more links, import the same repository again as another project. Repeat for each link you want.
+4. On each project open **Settings → Git** and check that **Production Branch** is `main`. Vercel then makes a new deploy on every push to `main`, so one merge updates every link.
+
+`server.py` sends `Access-Control-Allow-Origin: *` and answers the `OPTIONS` check, so a page on another domain can call it. Login uses a token in the request, not a cookie, so open access is safe. To allow only your own links, replace `*` in `server.py` with the Vercel link.
+
+A page opened on your own computer (`localhost`) calls the server that served it, so local play still works.
+
 ## Accounts, elo and the leaderboard
 
 - Anyone can sign up with a username and a password of 6 or more characters. Every new account starts at elo 350.
