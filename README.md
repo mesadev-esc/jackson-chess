@@ -32,7 +32,7 @@ Do not make a second copy of the server for a second link. Each copy saves the w
 
 `server.py` sends `Access-Control-Allow-Origin: *` and answers the `OPTIONS` check, so a page on another domain can call it. Login uses a token in the request, not a cookie, so open access is safe. To allow only your own links, replace `*` in `server.py` with the Vercel link.
 
-A page opened on your own computer (`localhost`) calls the server that served it, so local play still works.
+A page opened from a local server (`http://localhost:8000` or `127.0.0.1`) calls the server that served it, so local play with `python server.py` still works. A page opened as a file on your computer (`file://.../index.html`, for example by a double-click) has no server of its own, so it calls the Render server too. It needs internet access, and accounts there are the same as on the hosted links.
 
 ## Accounts, elo and the leaderboard
 
