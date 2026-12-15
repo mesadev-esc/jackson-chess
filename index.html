@@ -144,9 +144,10 @@ const GLYPH = {k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
 const NAMES = {k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn",j:"Jackson"};
 const MODES = {jackson:"Jackson chess", standard:"Standard chess"};
 const modeName = v => MODES[v] || "Jackson chess";
-// Where the game server is. The page can be put on another site (for example Vercel),
-// so the calls carry the full address of the server. Change this line if the server moves.
-// A page opened on your own computer calls the local server instead.
+// Where the game server is. The page can be put on another site (for example Vercel or
+// Cloudflare Pages) or opened as a file on your computer, so the calls carry the full
+// address of the server. Change this line if the server moves.
+// A page served by a local server (localhost, 127.0.0.1) calls that local server instead.
 const SERVER = ["localhost", "127.0.0.1", "0.0.0.0"].includes(location.hostname)
   ? "" : "https://jackson-chess.onrender.com";
 const GETS = new Set(["state", "me", "leaderboard"]);
