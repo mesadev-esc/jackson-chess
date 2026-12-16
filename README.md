@@ -61,6 +61,13 @@ Pick a mode before you host, join or play the computer:
 
 A friend challenge carries the mode that the sender picks on the Friends page. Elo works the same way in both modes.
 
+## Board, themes and piece designs
+
+- The board shows the rank numbers (1–8) on the left side and the file letters (a–h) on the bottom side. They turn with the board when you play Black.
+- Press **Settings** in the menu to pick a board theme (Blue, Green, Brown, Purple or Grey) and a piece design (Default, Chess.com or Lichess). A small board shows the result as you choose.
+- The choices are saved in your browser under the `jc-look` key in localStorage. Each browser keeps its own look, and the choices do not change your account or elo. Blue and Default are the original look.
+- The Chess.com style uses the "california" piece set by Jerry S. (CC BY-NC-SA 4.0). The Lichess style uses the "cburnett" piece set by Colin M.L. Burnett (GPLv2+). Both sets come from the [lichess-org/lila](https://github.com/lichess-org/lila) project.
+
 ## Keep your data when the site is updated
 
 Accounts, elo, friends and challenges live in one document, and `store.py` writes it in two places:
@@ -128,6 +135,6 @@ Render deployment does not bundle Stockfish; the built-in engine works without i
 - `store.py` — where the player data is kept: JSON file and MongoDB Atlas
 - `rules.py` — chess and Jackson rules
 - `ai.py` — Stockfish integration and built-in search
-- `index.html` — responsive browser interface
+- `index.html` — responsive browser interface, including board themes and piece designs
 - `render.yaml` — Render Blueprint configuration
 - `MODS.md` — plan for the mod system and the mod builder (not built yet)
