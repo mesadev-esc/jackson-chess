@@ -164,7 +164,11 @@ async function api(action, data) {
       ? await fetch(url + "?" + new URLSearchParams(data), {headers:{"Accept":"application/json"}})
       : await fetch(url, {
           method:"POST",
-          headers:{"Content-Type":"application/json","Accept":"application/json"},
+          // A JSON content type makes the browser send an extra check request (OPTIONS)
+          // first when this page runs from another site or from a local file. A plain
+          // text body skips that check, so each call is one round trip. The server
+          // reads the body as JSON whatever the content type says.
+          headers:{"Content-Type":"text/plain;charset=UTF-8","Accept":"application/json"},
           body:JSON.stringify(data)
         });
   } catch (e) {
