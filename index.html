@@ -58,7 +58,7 @@ button.main{background:var(--accent);color:var(--on)}
 .j{font:900 6cqw/1 Futura,"Century Gothic",sans-serif;width:76%;height:76%;border-radius:50%;display:grid;place-items:center;border:.8cqw solid #f2b632;text-shadow:none}
 .j.w{background:#fff;color:#17213a}
 .j.b{background:#17213a;color:#fff}
-#boardwrap{position:relative}
+#boardwrap{position:relative;flex:1 1 0;min-width:0}
 #gamemode{font-weight:700}
 #status.mate{font-weight:900;font-size:1.1rem;color:#c01340}
 #banner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center;border-radius:6px;background:#17213aee;color:#fff}
@@ -87,18 +87,63 @@ button.main{background:var(--accent);color:var(--on)}
 .coach b{font-weight:800;line-height:1.2}
 .coach small{font-size:.8rem;opacity:.85;line-height:1.25}
 .coach .elo{font-weight:800;font-size:.9rem}
-#coachbar{display:flex;gap:10px;align-items:center;background:var(--panel);border-radius:10px;padding:8px 10px;margin:8px 0}
+.coachtop{display:flex;align-items:center;gap:8px}
+.coachicon{flex:none;width:36px;height:36px;border-radius:50%;overflow:hidden;background:var(--accent);display:grid;place-items:center;border:2px solid #17213a}
+.coach[aria-pressed="true"] .coachicon{border-color:var(--on)}
+.coachicon img{width:100%;height:100%;object-fit:cover;display:block}
 .avatar{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:900 1.05rem/1 Futura,"Century Gothic",sans-serif;color:#fff;background:var(--accent);border:2px solid #17213a}
 .avatar.milo{background:#e0527a}
-#coachname{font-weight:800;line-height:1.2}
-#coachtext{font-size:.95rem}
+.coachicon .avatar{width:100%;height:100%;border:0;border-radius:0;font-size:.85rem}
+#coachopts{gap:14px}
+.row .colorfield input[type=checkbox]{width:22px;height:22px;padding:0;flex:none}
+body.playing main{width:min(100%,1080px)}
+#account,#lobby,#leaders,#friends,#settings{max-width:560px;margin-left:auto;margin-right:auto}
+#playarea{display:grid;grid-template-areas:"milo board coach";grid-template-columns:minmax(0,1fr) minmax(0,560px) minmax(0,1fr);gap:12px;align-items:start;margin-top:8px}
+#milocard{grid-area:milo}
+#boardcol{grid-area:board;min-width:0}
+#coachcard{grid-area:coach}
+.coachcard{background:var(--panel);border:2px solid var(--accent);border-radius:12px;padding:12px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+#milocard{border-color:#e0527a}
+.portrait{width:104px;height:104px;border-radius:50%;overflow:hidden;background:var(--accent);display:grid;place-items:center;border:3px solid var(--accent);flex:none}
+#milocard .portrait{border-color:#e0527a;background:#e0527a}
+.portrait img{width:100%;height:100%;object-fit:cover;display:block}
+.portrait .avatar{width:100%;height:100%;border:0;border-radius:0;font-size:2.1rem}
+.coachcard .cname{font:800 1.12rem/1.15 Futura,"Century Gothic",sans-serif}
+.coachcard .ctitle{font-size:.8rem;opacity:.78;line-height:1.25}
+.coachcard .celo{font-weight:800;font-size:.86rem}
+.coachcard .ctext{width:100%;background:var(--bg);border-radius:8px;padding:8px;font-size:.93rem;line-height:1.35;min-height:2.6em}
+.coachcard .helprow{display:flex;align-items:center;gap:6px;font-size:.8rem;flex-wrap:wrap;justify-content:center}
+.coachcard .helprow select{padding:3px 6px;font-size:.8rem;border-radius:6px;width:auto}
+#boardrow{display:flex;gap:6px;align-items:stretch}
+#evalbar{width:14px;flex:none;border:2px solid #17213a;border-radius:7px;overflow:hidden;background:#17213a;display:flex;align-items:flex-end}
+#evalfill{width:100%;height:50%;background:#f4f6fb;transition:height .35s ease}
+#arrows{position:absolute;inset:6px;pointer-events:none;z-index:2;overflow:visible}
+#promo{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px;text-align:center;background:#17213aeb;color:#fff;border-radius:6px}
+#promo p{margin:0;font-weight:800;font-size:1.05rem}
+#promooptions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#promo button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 10px;min-width:66px;background:#fff;color:#17213a;border:2px solid #fff;font-weight:700;font-size:.82rem}
+.promo-art{display:grid;place-items:center;width:48px;height:48px;font-size:2.5rem;line-height:1}
+.promo-art .pimg{width:100%;height:100%}
+#reviewlist{list-style:none;padding:0;margin:8px 0 0;font-size:.9rem}
+#reviewlist li{display:flex;justify-content:space-between;gap:8px;padding:3px 8px;border-radius:6px}
+#reviewlist li:nth-child(odd){background:var(--panel)}
+.lab{font-weight:800}
+.lab.Brilliant{color:#0aa3c2}
+.lab.Best{color:#1fbf75}
+.lab.Good{color:#3d7be0}
+.lab.Inaccuracy{color:#c28a00}
+.lab.Mistake{color:#d96a1a}
+.lab.Blunder{color:#c01340}
 .sq.advice::before{content:"";position:absolute;inset:8%;border:4px solid #1fbf75;border-radius:8px;pointer-events:none;z-index:1}
-#emotebar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
-#emotebar button{padding:6px 9px;font-size:1.15rem;border-radius:8px;line-height:1}
-#emotebar button{font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji","Segoe UI Symbol","Noto Sans Symbols 2",sans-serif}
+#emotebar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;justify-content:center}
+#emotebar button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 10px;border-radius:10px;line-height:1;background:var(--panel);font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji","Noto Emoji","Segoe UI Symbol","Noto Sans Symbols 2",sans-serif}
+#emotebar button .eglyph{font-size:1.5rem;line-height:1.1}
+#emotebar button small{font:700 .62rem/1 "Avenir Next",Avenir,"Trebuchet MS",sans-serif;opacity:.72;letter-spacing:.02em}
 #emotewel{position:absolute;inset:0;pointer-events:none;z-index:3}
-.emote{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font-size:clamp(2.6rem,16vw,4.2rem);line-height:1;filter:drop-shadow(0 3px 4px #0008);animation:emotepop 2.6s ease-out forwards}
+.emote{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font-size:clamp(2.6rem,16vw,4.2rem);line-height:1;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji","Noto Emoji","Segoe UI Symbol",sans-serif;filter:drop-shadow(0 3px 4px #0008);animation:emotepop 2.6s ease-out forwards}
 @keyframes emotepop{0%{opacity:0;transform:translate(-50%,-50%) scale(.4)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}22%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-130%) scale(1)}}
+@media(max-width:900px){body.playing main{width:min(100%,560px)}#playarea{grid-template-areas:"board board" "milo coach";grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:520px){#playarea{grid-template-areas:"board" "milo" "coach";grid-template-columns:minmax(0,1fr)}}
 [hidden]{display:none!important}
 @media(max-width:380px){main{padding:10px}h1{font-size:2rem}}
 </style>
@@ -134,8 +179,18 @@ button.main{background:var(--accent);color:var(--on)}
     <button id="solo">Play a coach</button>
   </div>
   <p class="settingname">Pick your coach</p>
-  <p class="note">Each coach plays at their own elo. Coach games never change your elo. During a coach game you can ask for a hint or take a move back. Milo never plays: he turns up at random moments and tells you the worst move you could make.</p>
+  <p class="note">Each coach plays at their own elo. Coach games never change your elo. During a coach game you can ask for a hint, take a move back, or try a move again after a mistake. Milo never plays: he turns up at random moments and tells you the worst move you could make.</p>
   <div id="coachpick" role="group" aria-label="Coach"></div>
+  <div class="row" id="coachopts">
+    <label class="colorfield">Coach tone
+      <select id="tone" aria-label="Coach tone">
+        <option value="kind">Kind</option>
+        <option value="balanced" selected>Balanced</option>
+        <option value="savage">Savage</option>
+      </select>
+    </label>
+    <label class="colorfield"><input type="checkbox" id="adaptive" checked> Adaptive difficulty</label>
+  </div>
 </section>
 <section id="leaders">
   <h2>Leaderboard</h2>
@@ -175,25 +230,64 @@ button.main{background:var(--accent);color:var(--on)}
   <div class="row"><button id="backsettings">Back to menu</button></div>
 </section>
 <section id="game" hidden>
-  <p id="gamemode" class="note"></p>
-  <p id="status" role="status"></p>
-  <div id="coachbar" hidden>
-    <span class="avatar" id="coachavatar" aria-hidden="true"></span>
-    <div><div id="coachname"></div><div id="coachtext" role="status"></div></div>
-  </div>
-  <div id="boardwrap">
-    <div id="board"></div>
-    <div id="emotewel" aria-hidden="true"></div>
-    <div id="banner" hidden>
-      <b id="bannertitle"></b>
-      <span id="bannertext"></span>
-      <button id="showboard">Show board</button>
+  <div id="playarea">
+    <aside id="milocard" class="coachcard" aria-label="Milo" hidden>
+      <div class="portrait" id="miloface"></div>
+      <div class="cname">Milo</div>
+      <div class="ctitle">Shows up at random</div>
+      <div class="ctext" id="milotext" role="status"></div>
+    </aside>
+    <div id="boardcol">
+      <p id="gamemode" class="note"></p>
+      <p id="status" role="status"></p>
+      <div id="boardrow">
+        <div id="evalbar" hidden aria-hidden="true"><div id="evalfill"></div></div>
+        <div id="boardwrap">
+          <div id="board"></div>
+          <svg id="arrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div id="emotewel" aria-hidden="true"></div>
+          <div id="promo" hidden>
+            <p>Promote your pawn</p>
+            <div id="promooptions"></div>
+          </div>
+          <div id="banner" hidden>
+            <b id="bannertitle"></b>
+            <span id="bannertext"></span>
+            <button id="showboard">Show board</button>
+          </div>
+        </div>
+      </div>
+      <div class="row" id="coachtools">
+        <button id="hint" hidden>Hint</button>
+        <button id="undo" hidden>Take back</button>
+        <button id="retry" hidden>Try again</button>
+        <button id="reveal" hidden>Show best move</button>
+      </div>
+      <p id="offertext" class="note" role="status" hidden></p>
+      <div id="emotebar" role="group" aria-label="Send an emote"></div>
+      <p id="rating" class="rating"></p>
+      <section id="review" hidden>
+        <h2>Game review</h2>
+        <p id="reviewtext" class="note"></p>
+        <ol id="reviewlist"></ol>
+      </section>
     </div>
+    <aside id="coachcard" class="coachcard" aria-label="Coach" hidden>
+      <div class="portrait" id="coachface"></div>
+      <div class="cname" id="coachname"></div>
+      <div class="ctitle" id="coachtitle"></div>
+      <div class="celo" id="coachsub"></div>
+      <label class="helprow">Help
+        <select id="helpsel" aria-label="How much help the coach gives">
+          <option value="low">Low: eval bar</option>
+          <option value="medium">Medium: + threat arrows</option>
+          <option value="high">High: + best move arrow</option>
+        </select>
+      </label>
+      <div class="ctext" id="coachtext" role="status"></div>
+    </aside>
   </div>
-  <p id="rating" class="rating"></p>
-  <div class="row" id="promo" hidden></div>
-  <div id="emotebar" role="group" aria-label="Send an emote"></div>
-  <div class="row"><button id="hint" hidden>Hint</button><button id="undo" hidden>Take back</button><button id="resign">Resign</button><button id="leave">Back to menu</button></div>
+  <div class="row"><button id="resign">Resign</button><button id="leave">Back to menu</button></div>
 </section>
 <p id="error" role="alert"></p>
 </main>
@@ -267,13 +361,16 @@ const SERVER = ["localhost", "127.0.0.1", "0.0.0.0"].includes(location.hostname)
   ? "" : "https://jackson-chess.onrender.com";
 const GETS = new Set(["state", "me", "leaderboard"]);
 const EMOTES = ["👍", "😂", "😮", "😢", "😡", "👋"];
+const EMOTE_NAMES = {"👍": "Like", "😂": "Laugh", "😮": "Wow", "😢": "Sad", "😡": "Angry", "👋": "Wave"};
 let session = null, state = null, selected = null, timer = null, shown = "";
 let auth = localStorage.getItem("jc-auth") || "", account = null;
 let friends = null, cards = null, friendTimer = null;
 let bannerClosed = false;
 // Coaches: the list comes from the server. The last pick is kept in this browser.
 let coachList = null, coachPick = localStorage.getItem("jc-coach") || "uncle";
-let advisedMove = null, advisedId = 0, advisedFlag = "", spokenId = 0, emoteShown = 0;
+let advisedMove = null, emoteShown = 0;
+let helpMode = localStorage.getItem("jc-help") || "medium";
+if (!["low", "medium", "high"].includes(helpMode)) helpMode = "medium";
 const avatarText = id => id === "olddominion" ? "OD" : id === "evillevy" ? "EL" : id === "uncle" ? "UJ" : (id || "?").slice(0, 1).toUpperCase();
 async function loadCoaches() {
   if (coachList) return coachList;
@@ -282,7 +379,25 @@ async function loadCoaches() {
 }
 function coachInfo(id) {
   const c = (coachList || []).find(x => x.id === id);
-  return c ? c : {id, name: id, title: "", elo: null};
+  return c ? c : {id, name: id, title: "", elo: null, icon: null};
+}
+// The coach picture comes from the coach-icons folder on the server. When there is
+// no picture for a coach, a coloured circle with the coach's initials is shown.
+function fillFace(el, id) {
+  el.replaceChildren();
+  const fb = document.createElement("span");
+  fb.className = "avatar" + (id === "milo" ? " milo" : "");
+  fb.textContent = avatarText(id);
+  fb.setAttribute("aria-hidden", "true");
+  el.append(fb);
+  const icon = coachInfo(id).icon;
+  if (!icon) return;
+  const img = document.createElement("img");
+  img.alt = ""; img.draggable = false; img.hidden = true;
+  img.onload = () => { fb.hidden = true; img.hidden = false; };
+  img.onerror = () => img.remove();
+  img.src = (SERVER || "") + icon;
+  el.append(img);
 }
 function renderCoaches() {
   const box = $("coachpick");
@@ -293,12 +408,16 @@ function renderCoaches() {
     b.className = "coach";
     b.dataset.key = c.id;
     b.setAttribute("aria-pressed", c.id === coachPick ? "true" : "false");
+    const top = document.createElement("span"); top.className = "coachtop";
+    const face = document.createElement("span"); face.className = "coachicon";
+    fillFace(face, c.id);
     const name = document.createElement("b"), elo = document.createElement("span"), title = document.createElement("small");
     name.textContent = c.name;
     elo.className = "elo";
     elo.textContent = "elo " + c.elo;
     title.textContent = c.title;
-    b.append(name, elo, title);
+    top.append(face, name);
+    b.append(top, elo, title);
     b.onclick = () => { coachPick = c.id; localStorage.setItem("jc-coach", c.id); renderCoaches(); };
     return b;
   }));
@@ -672,13 +791,19 @@ async function pollFriends() {
 function enter(s) {
   session = s; state = null; selected = null; shown = "";
   clearTimeout(friendTimer); friends = null; cards = null;
-  advisedMove = null; advisedId = 0; advisedFlag = ""; spokenId = 0; emoteShown = 0;
+  advisedMove = null; emoteShown = 0;
   location.hash = s.code + "." + s.token;
+  document.body.classList.add("playing");
+  window.scrollTo(0, 0);
   $("lobby").hidden = true; $("friends").hidden = true; $("settings").hidden = true; $("leaders").hidden = true;
   $("game").hidden = false;
   $("board").replaceChildren(); $("promo").hidden = true;
-  $("coachbar").hidden = true; $("coachtext").textContent = ""; $("hint").hidden = true; $("undo").hidden = true;
+  $("coachcard").hidden = true; $("milocard").hidden = true; $("review").hidden = true;
+  $("coachtext").textContent = ""; $("milotext").textContent = ""; $("offertext").hidden = true;
+  $("hint").hidden = true; $("undo").hidden = true; $("retry").hidden = true; $("reveal").hidden = true;
+  $("evalbar").hidden = true; $("arrows").replaceChildren();
   $("emotewel").replaceChildren(); $("emotebar").replaceChildren();
+  delete $("emotebar").dataset.ready;
   bannerClosed = false; $("banner").hidden = true;
   $("status").textContent = "Loading…";
   $("rating").textContent = "";
@@ -698,50 +823,59 @@ function update(next, mode) {
   const text = JSON.stringify(next);
   if (text === shown) return;
   shown = text; state = next; selected = null; bannerClosed = false; $("promo").hidden = true;
-  renderCoach(mode || "new");
+  renderCoach();
   render();
   markAdvice();
+  renderArrows();
   renderEmotes();
   renderEmoteBar();
+  renderReview();
 }
-// The coach panel: the coach's latest line, Milo's advice or a hint, and the hint /
-// take back buttons. mode: 'new' (a new game state), 'hint' (a hint was asked for),
-// 'undo' (a move was taken back), or 'keep' (only redraw who is showing).
-function renderCoach(mode) {
-  const s = state, cid = s && s.coach;
-  const bar = $("coachbar");
-  if (!cid) { bar.hidden = true; return; }
-  bar.hidden = false;
-  const ci = coachInfo(cid);
-  const avatar = $("coachavatar"), face = $("coachtext");
-  const lines = s.said || [], advice = s.advice || [];
-  const last = lines.at(-1);
-  if (mode !== "keep") {
-    // a new game state: remember which line to show (the end line, an advice note
-    // from Milo or the coach, or the coach's latest words)
-    advisedId = 0; advisedMove = null; advisedFlag = ""; spokenId = last ? last.id : 0;
-    if (!(s.over && last && last.from === "end")) {
-      const a = advice[advice.length - 1];
-      if (a) {
-        advisedId = a.id; advisedMove = a.move;
-        if (mode === "hint") advisedFlag = "hint";
-      }
-    }
-  } else if (last && last.id !== spokenId) {
-    // the coach said something new: show it instead of an old advice note
-    advisedId = 0; advisedMove = null; advisedFlag = ""; spokenId = last.id;
+// The coach card on the right of the board shows the coach's latest line, a hint
+// or the coach's reaction. Milo's card on the left shows when Milo turns up.
+function renderCoach() {
+  const s = state, card = $("coachcard"), miloCard = $("milocard");
+  const tools = [$("hint"), $("undo"), $("retry"), $("reveal")];
+  if (!s || !s.coach || s.coach === "milo") {
+    card.hidden = true; miloCard.hidden = true; advisedMove = null;
+    for (const b of tools) b.hidden = true;
+    $("offertext").hidden = true; $("offertext").textContent = "";
+    return;
   }
-  let speaker = cid, text = (last && last.id === spokenId) ? last.text : "";
-  if (s.over && last && last.from === "end") text = last.text;
-  const a = advisedId ? advice.find(x => x.id === advisedId) : null;
-  if (a) { speaker = a.text.startsWith("Milo") ? "milo" : cid; text = a.text; }
-  $("coachname").textContent = speaker === "milo" ? "Milo" : ci.name;
-  avatar.textContent = avatarText(speaker === "milo" ? "milo" : cid);
-  avatar.className = "avatar" + (speaker === "milo" ? " milo" : "");
-  face.textContent = (text || "Your move.") + (a ? " (Green box on the board)" : "");
-  face.className = a ? (advisedFlag || "advice") : "";
-  $("hint").hidden = cid === "milo" || !!s.over;
-  $("undo").hidden = cid === "milo" || !s.can_undo;
+  if (!coachList) loadCoaches().then(() => { if (state === s) { renderCoaches(); renderCoach(); } });
+  const cid = s.coach, ci = coachInfo(cid), advice = s.advice || [];
+  const a = advice[advice.length - 1] || null;
+  const milo = a && a.from === "milo" ? a : null;
+  const mine = a && a.from !== "milo" ? a : null;
+  advisedMove = a ? a.move : null;
+  card.hidden = false;
+  fillFace($("coachface"), cid);
+  $("coachname").textContent = ci.name;
+  $("coachtitle").textContent = ci.title || "";
+  let sub = "";
+  if (typeof s.coach_elo === "number") sub = "elo " + s.coach_elo;
+  else if (ci.elo) sub = "elo " + ci.elo;
+  if (s.adaptive) sub += (sub ? " · " : "") + "adaptive";
+  if (s.tone) sub += (sub ? " · " : "") + s.tone + " tone";
+  $("coachsub").textContent = sub;
+  const lines = (s.said || []).filter(x => x.from !== "milo");
+  const last = lines[lines.length - 1];
+  let text = last ? last.text : "";
+  if (mine && !(s.over && last && last.from === "end")) text = mine.text;
+  $("coachtext").textContent = (text || "Your move.") + (mine ? " (Green arrow on the board)" : "");
+  $("hint").hidden = !!s.over;
+  $("undo").hidden = !s.can_undo;
+  $("retry").hidden = !s.offer;
+  $("reveal").hidden = !s.retry;
+  const offer = $("offertext");
+  if (s.offer) { offer.textContent = s.offer.text; offer.hidden = false; }
+  else { offer.hidden = true; offer.textContent = ""; }
+  $("helpsel").value = helpMode;
+  miloCard.hidden = !milo;
+  if (milo) {
+    fillFace($("miloface"), "milo");
+    $("milotext").textContent = milo.text + " (Green arrow on the board)";
+  }
 }
 // Green boxes on the two squares of the move the coach (or Milo) suggested.
 // Run after the board is drawn, so a fresh board always gets the marks.
@@ -753,6 +887,69 @@ function markAdvice() {
     const sq = Number(el.dataset.sq);
     if (sq === advisedMove[0] || sq === advisedMove[1]) el.classList.add("advice");
   }
+}
+// The evaluation bar and the arrows over the board. Low help shows only the bar,
+// medium adds orange threat arrows, and high adds a green best-move arrow.
+const ARROW_DEFS = '<defs>' +
+  '<marker id="ah-threat" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ef6c2f"/></marker>' +
+  '<marker id="ah-go" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1fbf75"/></marker>' +
+  '</defs>';
+function arrowMarkup(from, to, kind, flip) {
+  const pt = sq => {
+    const f = sq % 8, r = Math.floor(sq / 8);
+    return [flip ? 7 - f + 0.5 : f + 0.5, flip ? 7 - r + 0.5 : r + 0.5];
+  };
+  const [ax, ay] = pt(from), [bx, by] = pt(to);
+  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const x1 = ax + ux * 0.22, y1 = ay + uy * 0.22;
+  const x2 = bx - ux * 0.34, y2 = by - uy * 0.34;
+  const col = kind === "go" ? "#1fbf75" : "#ef6c2f";
+  return '<line x1="' + x1.toFixed(2) + '" y1="' + y1.toFixed(2) + '" x2="' + x2.toFixed(2) +
+    '" y2="' + y2.toFixed(2) + '" stroke="' + col + '" stroke-width="0.13" stroke-linecap="round"' +
+    ' marker-end="url(#ah-' + kind + ')" opacity="0.92"/>';
+}
+function renderArrows() {
+  const s = state, bar = $("evalbar"), fill = $("evalfill"), svg = $("arrows");
+  const coachGame = !!(s && s.coach && s.coach !== "milo" && typeof s.eval === "number");
+  bar.hidden = !coachGame;
+  const parts = [];
+  if (coachGame) {
+    const cp = Math.max(-1200, Math.min(1200, s.eval));
+    fill.style.height = Math.max(4, Math.min(96, Math.round(50 + 50 * Math.tanh(cp / 400)))) + "%";
+    bar.title = "Evaluation " + (cp >= 0 ? "+" : "") + (cp / 100).toFixed(1) + " for you";
+    const flip = s.you === "b";
+    const arrows = [];
+    if (helpMode !== "low" && Array.isArray(s.threats)) {
+      for (const t of s.threats.slice(0, 3)) arrows.push([t[0], t[1], "threat"]);
+    }
+    let hint = advisedMove;
+    if (!hint && helpMode === "high" && s.nudge && s.ready && !s.over && s.turn === s.you) hint = s.nudge;
+    if (hint) arrows.push([hint[0], hint[1], "go"]);
+    for (const [from, to, kind] of arrows) parts.push(arrowMarkup(from, to, kind, flip));
+  }
+  svg.innerHTML = ARROW_DEFS + parts.join("");
+}
+// The post-game review: the coach's summary and the label of each of your moves.
+function moveName(m) {
+  const sq = n => "abcdefgh"[n % 8] + (8 - Math.floor(n / 8));
+  return sq(m[0]) + " to " + sq(m[1]) + (m[2] ? "=" + m[2].toUpperCase() : "");
+}
+function renderReview() {
+  const s = state, box = $("review");
+  const show = !!(s && s.over && s.summary && s.coach && s.coach !== "milo");
+  box.hidden = !show;
+  if (!show) { $("reviewlist").replaceChildren(); return; }
+  $("reviewtext").textContent = s.summary.text || "";
+  $("reviewlist").replaceChildren(...(s.review || []).map(r => {
+    const li = document.createElement("li");
+    const mv = document.createElement("span"), lab = document.createElement("span");
+    mv.textContent = moveName(r.move);
+    lab.className = "lab " + r.label;
+    lab.textContent = r.label;
+    li.append(mv, lab);
+    return li;
+  }));
 }
 function renderEmotes() {
   const s = state, list = (s && s.emotes) || [];
@@ -776,16 +973,19 @@ function renderEmoteBar() {
   if (!bar.dataset.ready) {
     bar.replaceChildren(...EMOTES.map(emoji => {
       const b = document.createElement("button");
-      b.textContent = emoji;
+      const glyph = document.createElement("span"), name = document.createElement("small");
+      glyph.className = "eglyph";
+      glyph.textContent = emoji;
+      name.textContent = EMOTE_NAMES[emoji] || "";
       b.type = "button";
-      b.setAttribute("aria-label", "Send " + emoji);
+      b.append(glyph, name);
+      b.setAttribute("aria-label", "Send " + (EMOTE_NAMES[emoji] || emoji));
       b.onclick = () => sendEmote(emoji);
       return b;
     }));
     bar.dataset.ready = "1";
   }
   bar.hidden = !s || !s.ready || !!s.over;
-  if (s && s.coach) bar.hidden = true;
 }
 function ratingLine(s) {
   if (!s.you_name) {
@@ -879,9 +1079,16 @@ function click(sq) {
   const options = state.moves.filter(m => m[0] === selected && m[1] === sq);
   if (options.length === 1) return send(options[0]);
   if (options.length > 1) {
-    $("promo").replaceChildren(...options.map(m => {
+    $("promooptions").replaceChildren(...options.map(m => {
       const b = document.createElement("button");
-      b.textContent = "Promote to " + NAMES[m[2]];
+      b.type = "button";
+      const art = document.createElement("span");
+      art.className = "promo-art";
+      setPiece(art, state.you === "w" ? m[2].toUpperCase() : m[2]);
+      const name = document.createElement("span");
+      name.textContent = NAMES[m[2]];
+      b.append(art, name);
+      b.setAttribute("aria-label", "Promote to " + NAMES[m[2]]);
       b.onclick = () => send(m);
       return b;
     }));
@@ -897,16 +1104,24 @@ function send(move) {
 }
 const chosenMode = () => $("mode").value;
 $("host").onclick = () => attempt(async () => enter(await api("new", {auth, variant:chosenMode()})));
-$("solo").onclick = () => attempt(async () => enter(await api("new", {coach:coachPick, variant:chosenMode()})));
-$("hint").onclick = () => attempt(async () => {
-  const r = await api("hint", session);
-  if (state && JSON.stringify(r) === JSON.stringify(state)) renderCoach("hint");
-  else update(r, "hint");
-});
-$("undo").onclick = () => attempt(async () => {
-  const r = await api("undo", session);
-  update(r, "undo");
-});
+$("solo").onclick = () => attempt(async () => enter(await api("new", {
+  coach: coachPick, variant: chosenMode(), tone: $("tone").value, adaptive: $("adaptive").checked
+})));
+$("hint").onclick = () => attempt(async () => update(await api("hint", session)));
+$("undo").onclick = () => attempt(async () => update(await api("undo", session)));
+$("retry").onclick = () => attempt(async () => update(await api("retry", session)));
+$("reveal").onclick = () => attempt(async () => update(await api("reveal", session)));
+$("helpsel").value = helpMode;
+$("helpsel").onchange = () => {
+  helpMode = ["low", "medium", "high"].includes($("helpsel").value) ? $("helpsel").value : "medium";
+  localStorage.setItem("jc-help", helpMode);
+  renderArrows();
+};
+$("tone").value = localStorage.getItem("jc-tone") || "balanced";
+if (!$("tone").value) $("tone").value = "balanced";
+$("tone").onchange = () => localStorage.setItem("jc-tone", $("tone").value);
+$("adaptive").checked = localStorage.getItem("jc-adaptive") !== "0";
+$("adaptive").onchange = () => localStorage.setItem("jc-adaptive", $("adaptive").checked ? "1" : "0");
 $("join").onclick = () => attempt(async () => enter(await api("join", {code:$("code").value.trim(), auth})));
 $("signin").onclick = () => attempt(() => accountAction("login"));
 $("signup").onclick = () => attempt(() => accountAction("signup"));
@@ -921,9 +1136,12 @@ $("logout").onclick = () => attempt(async () => {
 $("resign").onclick = () => { if (confirm("Resign this game?")) attempt(async () => update(await api("resign", session))); };
 $("leave").onclick = () => {
   session = null; clearTimeout(timer); location.hash = "";
+  document.body.classList.remove("playing");
   $("game").hidden = true; $("friends").hidden = true; $("leaders").hidden = false;
   $("lobby").hidden = false;
-  $("coachbar").hidden = true; $("emotewel").replaceChildren();
+  $("coachcard").hidden = true; $("milocard").hidden = true; $("review").hidden = true;
+  $("evalbar").hidden = true; $("arrows").replaceChildren(); $("emotewel").replaceChildren();
+  state = null; shown = ""; advisedMove = null;
   $("error").textContent = "";
   attempt(refresh);
 };

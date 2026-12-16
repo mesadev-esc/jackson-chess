@@ -7,7 +7,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import accounts
 import ai
@@ -27,7 +27,8 @@ EMOTE_GAP = 0.4      # seconds between two emotes from the same seat
 
 
 class Game:
-    def __init__(self, level=None, variant="jackson", coach=None):
+    def __init__(self, level=None, variant="jackson", coach=None, adaptive=True, tone="balanced",
+                 player_elo=350):
         self.level = level
         self.coach = coach
         self.variant = variant
@@ -53,6 +54,17 @@ class Game:
         self.next_milo = 2
         self.milo_seen = False
         self.ended = False
+        self.adaptive = bool(adaptive)
+        self.tone = tone if tone in coaches.TONE_NAMES else "balanced"
+        self.player_elo = player_elo or 350
+        self.bias = 0.0
+        self.eval = 0
+        self.nudge = None
+        self.review = []
+        self.last_review = None
+        self.summary = None
+        self.retry_mode = None
+        self.was_retry = False
         # emotes: [seq, colour, emoji, time]
         self.emotes = []
 
@@ -82,9 +94,10 @@ class Game:
         del self.said[:-12]
         return True
 
-    def advice_add(self, move, text):
+    def advice_add(self, move, text, speaker=None):
         self.stamp += 1
-        self.advice.append({"id": self.stamp, "move": list(move), "text": text})
+        self.advice.append({"id": self.stamp, "move": list(move), "text": text,
+                            "from": speaker or self.coach})
         del self.advice[:-8]
 
     def pending_coach(self):
@@ -93,14 +106,73 @@ class Game:
         self.pending = None
         if not job:
             return False
-        if self.over or self.coach in (None, "milo"):
+        if self.coach in (None, "milo"):
             return False
-        before, after, player_white, move, lost, label = job
-        if "".join(after.board) != "".join(self.pos.board):
+        before, after, player_white, move, lost, label, best, ply = job
+        now = len(self.history) - 1
+        if now - ply not in (0, 1):
+            return False  # an old move, for example after a take back
+        retrying = self.was_retry
+        self.was_retry = False
+        if label in ("Brilliant", "Best"):
+            self.bias = min(4.0, self.bias + 0.5)
+        elif label == "Inaccuracy":
+            self.bias = max(-4.0, self.bias - 0.5)
+        elif label in ("Mistake", "Blunder"):
+            self.bias = max(-4.0, self.bias - 1.0)
+        if retrying and label in ("Brilliant", "Best", "Good"):
+            text = coaches.retry_ok(self.coach) + " (" + label + ")"
+        else:
+            kind, text = coaches.comment(self.coach, after, player_white, before, move, lost,
+                                         label, player_elo=self.player_elo, tone=self.tone)
+        entry = {"move": list(move), "label": label, "lost": lost,
+                 "best": list(best) if best else None, "ply": ply, "text": text}
+        self.review.append(entry)
+        del self.review[:-200]
+        self.last_review = entry
+        if self.over:
+            if self.summary:
+                self.summary = coaches.review_summary(self.coach, self.review)
             return False
-        kind, text = coaches.comment(self.coach, self.pos, player_white, before, move,
-                                      lost, label)
         return self.say(self.coach, text)
+
+    def offer(self):
+        """A retry offer after the player's last move was a Mistake or a Blunder."""
+        r = self.last_review
+        if not r or self.over or self.retry_mode or self.coach not in coaches.ORDER:
+            return None
+        if len(self.history) - 1 != r["ply"] + 1:
+            return None
+        if r["label"] not in ("Mistake", "Blunder"):
+            return None
+        return {"label": r["label"], "move": r["move"],
+                "text": coaches.retry_prompt(self.coach, r["label"])}
+
+    def take_back(self):
+        """Undo the player's last move and the coach's reply. False when not possible."""
+        if self.over or len(self.history) < 2:
+            return False
+        # go back to the player's last position: the player's move and the coach's reply
+        back = 2 if (len(self.history) - 1) % 2 == 0 else 1
+        if len(self.history) - 1 < back:
+            back = len(self.history) - 1
+        for _ in range(back):
+            self.history.pop()
+            self.boards.pop()
+            self.lasts.pop()
+            self.states.pop()
+        self.pos = self.states[-1]
+        self.over = None
+        self.last = self.lasts[-1]
+        self.pending = None
+        self.last_review = None
+        self.retry_mode = None
+        self.was_retry = False
+        self.advice = []
+        self.touched = time.time()
+        if self.evaluator:
+            self.evaluator.stop()
+        return True
 
     def milo_moment(self):
         """Milo may show up when it is the player's turn. Returns True when he did."""
@@ -117,7 +189,7 @@ class Game:
             return False
         self.milo_seen = True
         self.next_milo = ply + 4
-        self.advice_add(move, text)
+        self.advice_add(move, text, "milo")
         return self.say("milo", text)
 
     def finish_coach(self):
@@ -132,6 +204,7 @@ class Game:
             outcome = "win" if player == "b" else "lose"
         else:
             outcome = "draw"
+        self.summary = coaches.review_summary(self.coach, self.review)
         return self.say("end", coaches.end_line(self.coach, outcome, self.over))
 
     def rate(self):
@@ -177,6 +250,19 @@ class Game:
                 self.finish_coach()
             view["said"] = list(self.said)
             view["advice"] = list(self.advice) if self.coach != "milo" and mine else []
+            if self.coach in coaches.ORDER:
+                st = coaches.strength(self.coach, self.player_elo, self.bias, self.adaptive)
+                view["coach_elo"] = st["elo"]
+                view["adaptive"] = self.adaptive
+                view["tone"] = self.tone
+                view["eval"] = self.eval
+                view["nudge"] = self.nudge if mine and not self.over else None
+                view["threats"] = (coaches.threats(self.pos, colour == "w")
+                                   if mine and not self.over else [])
+                view["offer"] = self.offer()
+                view["retry"] = bool(self.retry_mode)
+                view["review"] = list(self.review) if self.over else []
+                view["summary"] = self.summary if self.over else None
         return view
 
 
@@ -204,17 +290,35 @@ def computer_turn(game):
 
 def coach_turn(game):
     pos = game.pos
-    move = coaches.pick(pos, game.coach)
+    move = coaches.pick(pos, game.coach, game.player_elo, game.bias, game.adaptive)
     with lock:
-        if game.pos is pos and not game.over and move:
-            game.apply(move)
+        if not (game.pos is pos and not game.over and move):
+            return
+        game.apply(move)
+        after = game.pos
+    # the evaluation and best move for the player, for the bar and the arrows
+    score, best = coaches.evaluate(after)
+    with lock:
+        if game.pos is after and not game.over:
+            game.eval = int(round(score))
+            game.nudge = list(best) if best else None
 
 
-def review_turn(game, before, after, move, player_white):
+def nudge_turn(game):
+    """Evaluation and best move for the player at the start of a coach game."""
+    pos = game.pos
+    score, best = coaches.evaluate(pos)
+    with lock:
+        if game.pos is pos and not game.over:
+            game.eval = int(round(score))
+            game.nudge = list(best) if best else None
+
+
+def review_turn(game, before, after, move, player_white, ply=0):
     """Work out how good the player's move was, in the background."""
     if not game.evaluator:
         game.evaluator = coaches.Evaluator(game)
-    game.evaluator.start(before, after, move, player_white)
+    game.evaluator.start(before, after, move, player_white, ply)
 
 
 def new_code():
@@ -298,7 +402,11 @@ def handle(action, data):
         text = coaches.hint_text(game.coach, board, found["move"])
         with lock:
             if not game.over and game.pos is pos and "".join(game.pos.board) == board:
-                game.advice_add(found["move"], text)
+                game.advice = []
+                if game.retry_mode:
+                    game.was_retry = True
+                    game.retry_mode = None
+                game.advice_add(found["move"], text, game.coach)
                 game.say(game.coach, text)
             return game.view(token)
     with lock:
@@ -314,11 +422,22 @@ def handle(action, data):
             variant = data.get("variant") or "jackson"
             if variant not in rules.VARIANTS:
                 raise ValueError("Unknown game mode")
+            tone = data.get("tone") or "balanced"
+            if tone not in coaches.TONE_NAMES:
+                raise ValueError("Unknown tone")
+            adaptive = data.get("adaptive", True)
+            if isinstance(adaptive, str):
+                adaptive = adaptive.lower() not in ("0", "false", "no", "off", "")
+            adaptive = bool(adaptive)
+            user = accounts.name_of(data.get("auth"))
+            player_elo = accounts.elo_of(user) if user else 350
             code = new_code()
-            games[code] = game = Game(level, variant, coach)
+            games[code] = game = Game(level, variant, coach, adaptive=adaptive, tone=tone,
+                                      player_elo=player_elo)
             if coach:
                 game.say("coach", coaches.greeting(game.coach))
-            return {"code": code, "token": game.seat("w", accounts.name_of(data.get("auth")))}
+                threading.Thread(target=nudge_turn, args=(game,), daemon=True).start()
+            return {"code": code, "token": game.seat("w", user)}
         code = str(data.get("code", "")).upper()
         game = games.get(code)
         if not game:
@@ -348,6 +467,9 @@ def handle(action, data):
                 raise ValueError("That move is not allowed")
             colour = game.players[token]
             before = game.pos
+            if game.retry_mode:
+                game.was_retry = True
+                game.retry_mode = None
             game.apply(move)
             if game.coach and game.coach != "milo" and not game.over and len(game.players) == 1:
                 after = game.pos
@@ -355,7 +477,8 @@ def handle(action, data):
                 if game.evaluator:
                     game.evaluator.stop()
                 threading.Thread(target=review_turn,
-                                 args=(game, before, after, move, colour == "w"), daemon=True).start()
+                                 args=(game, before, after, move, colour == "w",
+                                       len(game.history) - 1), daemon=True).start()
                 threading.Thread(target=coach_turn, args=(game,), daemon=True).start()
             elif game.coach and len(game.players) == 1 and game.over:
                 game.finish_coach()
@@ -369,34 +492,56 @@ def handle(action, data):
                 raise ValueError("Nothing to take back")
             if game.players[token] != ("w" if game.pos.white else "b"):
                 raise ValueError("Wait for your turn")
-            # go back to the player's last position: the player's move and the coach's reply
-            back = 2 if (len(game.history) - 1) % 2 == 0 else 1
-            if len(game.history) - 1 < back:
-                back = len(game.history) - 1
-            for _ in range(back):
-                game.history.pop()
-                game.boards.pop()
-                game.lasts.pop()
-                game.states.pop()
-            game.pos = game.states[-1]
-            game.over = None
-            game.last = game.lasts[-1]
-            game.pending = None
-            if game.evaluator:
-                game.evaluator.stop()
-            game.advice = []
+            if not game.take_back():
+                raise ValueError("Nothing to take back")
             game.say(game.coach, "No problem. Take it back and try again.")
+            return game.view(token)
+        if action == "retry":
+            if not game.coach or game.coach == "milo":
+                raise ValueError("Only coaches offer a retry")
+            r = game.last_review
+            if (not r or r["label"] not in ("Mistake", "Blunder") or game.over
+                    or len(game.players) != 1 or len(game.history) < 2
+                    or len(game.history) - 1 != r["ply"] + 1):
+                raise ValueError("Nothing to try again")
+            if game.players[token] != ("w" if game.pos.white else "b"):
+                raise ValueError("Wait for your turn")
+            if not game.take_back():
+                raise ValueError("Nothing to try again")
+            game.retry_mode = {"best": r["best"], "label": r["label"]}
+            game.say(game.coach, coaches.retry_prompt(game.coach, r["label"]))
+            return game.view(token)
+        if action == "reveal":
+            if not game.coach or game.coach == "milo":
+                raise ValueError("Only coaches reveal moves")
+            if not game.retry_mode:
+                raise ValueError("Nothing to reveal")
+            best = game.retry_mode.get("best")
+            game.retry_mode = None
+            game.was_retry = True
+            if best:
+                text = coaches.reveal_text(game.coach, best)
+                game.advice = []
+                game.advice_add(best, text, game.coach)
+                game.say(game.coach, text)
             return game.view(token)
         if action == "emote":
             emoji = data.get("emoji")
             if emoji not in EMOTES:
                 raise ValueError("Unknown emote")
+            seat = game.players[token]
             now = time.time()
-            if any(e[1] == game.players[token] and now - e[3] < EMOTE_GAP for e in game.emotes):
+            if any(e[1] == seat and now - e[3] < EMOTE_GAP for e in game.emotes):
                 raise ValueError("Slow down")
             game.stamp += 1
-            game.emotes.append([game.stamp, game.players[token], emoji, now])
+            game.emotes.append([game.stamp, seat, emoji, now])
             del game.emotes[:-8]
+            if game.coach in coaches.COACHES and not game.over:
+                # in a coach game the coach answers with an emote the player can see
+                reply = coaches.emote_reply(game.coach, emoji)
+                game.stamp += 1
+                game.emotes.append([game.stamp, "b" if seat == "w" else "w", reply, now])
+                del game.emotes[:-8]
             return game.view(token)
         raise ValueError("Unknown action")
 
@@ -441,6 +586,16 @@ class Handler(BaseHTTPRequestHandler):
                       {k: v[0] for k, v in parse_qs(url.query).items()})
         elif url.path == "/health":
             self._reply(200, json.dumps({"ok": True, "data": store.status()}).encode())
+        elif url.path.startswith("/coach-icons/"):
+            name = unquote(url.path.removeprefix("/coach-icons/"))
+            path = coaches.icon_path(name)
+            if not path:
+                self._reply(404, b'{"error":"Not found"}')
+            else:
+                try:
+                    self._reply(200, path.read_bytes(), coaches.ICON_TYPES[path.suffix.lower()])
+                except OSError:
+                    self._reply(404, b'{"error":"Not found"}')
         else:
             self._reply(404, b'{"error":"Not found"}')
 

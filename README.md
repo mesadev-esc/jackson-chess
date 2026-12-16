@@ -1,6 +1,6 @@
 # Jackson Chess
 
-A browser-based chess variant with the Jackson piece, a normal chess mode, online join-code multiplayer, accounts with elo ratings and a leaderboard, and coach games with hints and take backs.
+A browser-based chess variant with the Jackson piece, a normal chess mode, online join-code multiplayer, accounts with elo ratings and a leaderboard, coach games with hints, retries and a game review, and in-game emotes.
 
 ## Deploy on Render
 
@@ -63,26 +63,39 @@ A friend challenge carries the mode that the sender picks on the Friends page. E
 
 ## Coaches
 
-Press **Play a coach** to play an unrated game against one of the coaches. Each coach plays at their own elo. Like the chess.com Play Coach feature, the coach talks to you while you play:
+Press **Play a coach** to play an unrated game against one of the coaches. Each coach has their own elo and voice. A coach card sits to the right of the board during the game. Milo has his own card on the left, and it shows only when he turns up.
 
 - **Uncle Jackson** (elo 350): the original Jackson Chess coach. Kind, and calls you "kiddo".
 - **Old Dominion** (elo 600): The Amazing Fabulous Country Music Band. Talks about the band and the road.
 - **Kevin** (elo 800): an ordinary guy. Short, simple advice.
 - **Evil Levy** (elo 1300): Gotham Chess, but evil. Loud, sarcastic, and loves your blunders.
-- **Milo** never plays. He turns up at random moments in any coach game and tells you the worst move you could make. A green box shows his move on the board. Do not play it.
+- **Milo** never plays. He turns up at random moments in any coach game and tells you the worst move you could make. A green arrow shows his move on the board. Do not play it.
+
+Pick a **Coach tone** (Kind, Balanced or Savage) to change how the coach says things, and leave **Adaptive difficulty** on to let the coach's strength follow your own elo and your form in the game. A logged-in player starts from their account elo; a guest starts from 350.
 
 In a coach game:
 
-- After each of your moves the coach reacts: it praises a good move, warns you when a piece can be taken, or points out a mistake with a label (Inaccuracy, Mistake or Blunder).
-- **Hint** asks the coach for a move. The two squares of the suggested move get a green box.
-- **Take back** undoes your last move and the coach's reply, so you can try again.
-- When the game ends, the coach says a last line about the result.
+- After each of your moves the coach reacts with a label: **Brilliant** (a good sacrifice), **Best**, **Good**, **Inaccuracy**, **Mistake** or **Blunder**. It also warns you when one of your pieces can be taken. Beginners hear tips about king safety and basic tactics; higher-rated players hear about pawn structure and piece activity.
+- The **evaluation bar** sits to the left of the board. The **Help** list in the coach card sets how much more help you get: **Low** shows only the bar; **Medium** adds orange threat arrows; **High** adds a green arrow for the best move.
+- **Hint** asks the coach for a move. The squares and an arrow of the suggested move are green.
+- **Take back** undoes your last move and the coach's reply.
+- After a Mistake or a Blunder, the coach offers **Try again**. Take your move back, look for a better move, and press **Show best move** when you want the answer. If your next move is good, the coach says so.
+- **Emotes** work in coach games too. The coach answers your emote with an emoji of their own.
+- When the game ends, the coach says a last line and **Game review** lists every move you made with its label, plus a short summary.
 
 Coach games never change elo. The coach list and its strength live in `coaches.py`. The old `level` option (`easy`, `medium`, `hard`) still works on the server for old links, but the page no longer shows it.
 
+### Coach pictures
+
+Put the coach pictures in the `coach-icons` folder next to `server.py`. The server matches each picture to a coach by the words in the file name, so `Uncle Jackson.png`, `old-dominion.jpg`, `Kevin.webp`, `Evil-Levy.png` and `milo.png` all work (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`). The pictures appear in the coach list and on the coach and Milo cards. When a coach has no picture, the page shows a circle with the coach's initials. Files are served from `/coach-icons/<file name>`.
+
 ## Emotes
 
-In an online game, press one of the six emote buttons under the board (👍 😂 😮 😢 😡 👋). The emote pops up over the board on the opponent's screen for a few seconds. Emotes are not shown to the player who sent them, and the server ignores unknown emote values.
+In any game, press one of the six emote buttons under the board (👍 Like, 😂 Laugh, 😮 Wow, 😢 Sad, 😡 Angry, 👋 Wave). The emote pops up over the board on the other screen for a few seconds. Emotes are not shown to the player who sent them, and the server ignores unknown emote values. In an online game the other player sees the emote; in a coach game the coach answers with an emote of their own.
+
+## Pawn promotion
+
+When a pawn reaches the last rank, a **Promote your pawn** panel opens over the board. Pick queen, rook, bishop or knight. The piece buttons use the piece design chosen in Settings.
 
 ## Board, themes and piece designs
 
@@ -159,7 +172,8 @@ Render deployment does not bundle Stockfish; the built-in engine works without i
 - `store.py` — where the player data is kept: JSON file and MongoDB Atlas
 - `rules.py` — chess and Jackson rules
 - `ai.py` — Stockfish integration and built-in search
-- `coaches.py` — the coaches, their strength, their lines, hints, take backs and Milo
+- `coaches.py` — the coaches, adaptive strength, their lines, hints, retries, the post-game review and Milo
+- `coach-icons/` — the coach pictures (optional; matched by file name)
 - `index.html` — responsive browser interface, including board themes and piece designs
 - `render.yaml` — Render Blueprint configuration
 - `MODS.md` — plan for the mod system and the mod builder (not built yet)
