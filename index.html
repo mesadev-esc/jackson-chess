@@ -81,6 +81,24 @@ button.main{background:var(--accent);color:var(--on)}
 .sample img{width:22px;height:22px;display:block}
 .colorfield{display:flex;align-items:center;gap:8px;font-weight:700}
 .row .colorfield input{width:54px;height:40px;padding:2px;flex:none;min-width:0}
+#coachpick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0 4px}
+.coach{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border:2px solid var(--accent);border-radius:8px;background:var(--panel);color:var(--ink);width:100%}
+.coach[aria-pressed="true"]{background:var(--accent);color:var(--on)}
+.coach b{font-weight:800;line-height:1.2}
+.coach small{font-size:.8rem;opacity:.85;line-height:1.25}
+.coach .elo{font-weight:800;font-size:.9rem}
+#coachbar{display:flex;gap:10px;align-items:center;background:var(--panel);border-radius:10px;padding:8px 10px;margin:8px 0}
+.avatar{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:900 1.05rem/1 Futura,"Century Gothic",sans-serif;color:#fff;background:var(--accent);border:2px solid #17213a}
+.avatar.milo{background:#e0527a}
+#coachname{font-weight:800;line-height:1.2}
+#coachtext{font-size:.95rem}
+.sq.advice::before{content:"";position:absolute;inset:8%;border:4px solid #1fbf75;border-radius:8px;pointer-events:none;z-index:1}
+#emotebar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+#emotebar button{padding:6px 9px;font-size:1.15rem;border-radius:8px;line-height:1}
+#emotebar button{font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji","Segoe UI Symbol","Noto Sans Symbols 2",sans-serif}
+#emotewel{position:absolute;inset:0;pointer-events:none;z-index:3}
+.emote{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font-size:clamp(2.6rem,16vw,4.2rem);line-height:1;filter:drop-shadow(0 3px 4px #0008);animation:emotepop 2.6s ease-out forwards}
+@keyframes emotepop{0%{opacity:0;transform:translate(-50%,-50%) scale(.4)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}22%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-130%) scale(1)}}
 [hidden]{display:none!important}
 @media(max-width:380px){main{padding:10px}h1{font-size:2rem}}
 </style>
@@ -103,7 +121,7 @@ button.main{background:var(--accent);color:var(--on)}
 </section>
 <section id="lobby">
   <p>Jackson can jump to any empty square. It captures and gives check like a queen.</p>
-  <p>Online games between two logged-in players change your elo. Games against the computer never change it.</p>
+  <p>Online games between two logged-in players change your elo. Games against a coach never change it.</p>
   <p class="note">Pick a mode: <b>Jackson chess</b> adds the Jackson piece. <b>Standard chess</b> is normal chess.</p>
   <div class="row"><button class="main" id="host">Host an online game</button><button id="openfriends">Friends</button><button id="opensettings">Settings</button></div>
   <p class="note" id="friendnote"></p>
@@ -113,9 +131,11 @@ button.main{background:var(--accent);color:var(--on)}
       <option value="jackson" selected>Jackson chess</option>
       <option value="standard">Standard chess</option>
     </select>
-    <select id="level" aria-label="Computer strength"><option>easy</option><option selected>medium</option><option>hard</option></select>
-    <button id="solo">Play the computer</button>
+    <button id="solo">Play a coach</button>
   </div>
+  <p class="settingname">Pick your coach</p>
+  <p class="note">Each coach plays at their own elo. Coach games never change your elo. During a coach game you can ask for a hint or take a move back. Milo never plays: he turns up at random moments and tells you the worst move you could make.</p>
+  <div id="coachpick" role="group" aria-label="Coach"></div>
 </section>
 <section id="leaders">
   <h2>Leaderboard</h2>
@@ -157,8 +177,13 @@ button.main{background:var(--accent);color:var(--on)}
 <section id="game" hidden>
   <p id="gamemode" class="note"></p>
   <p id="status" role="status"></p>
+  <div id="coachbar" hidden>
+    <span class="avatar" id="coachavatar" aria-hidden="true"></span>
+    <div><div id="coachname"></div><div id="coachtext" role="status"></div></div>
+  </div>
   <div id="boardwrap">
     <div id="board"></div>
+    <div id="emotewel" aria-hidden="true"></div>
     <div id="banner" hidden>
       <b id="bannertitle"></b>
       <span id="bannertext"></span>
@@ -167,7 +192,8 @@ button.main{background:var(--accent);color:var(--on)}
   </div>
   <p id="rating" class="rating"></p>
   <div class="row" id="promo" hidden></div>
-  <div class="row"><button id="resign">Resign</button><button id="leave">Back to menu</button></div>
+  <div id="emotebar" role="group" aria-label="Send an emote"></div>
+  <div class="row"><button id="hint" hidden>Hint</button><button id="undo" hidden>Take back</button><button id="resign">Resign</button><button id="leave">Back to menu</button></div>
 </section>
 <p id="error" role="alert"></p>
 </main>
@@ -240,10 +266,51 @@ function currentTheme() {
 const SERVER = ["localhost", "127.0.0.1", "0.0.0.0"].includes(location.hostname)
   ? "" : "https://jackson-chess.onrender.com";
 const GETS = new Set(["state", "me", "leaderboard"]);
+const EMOTES = ["👍", "😂", "😮", "😢", "😡", "👋"];
 let session = null, state = null, selected = null, timer = null, shown = "";
 let auth = localStorage.getItem("jc-auth") || "", account = null;
 let friends = null, cards = null, friendTimer = null;
 let bannerClosed = false;
+// Coaches: the list comes from the server. The last pick is kept in this browser.
+let coachList = null, coachPick = localStorage.getItem("jc-coach") || "uncle";
+let advisedMove = null, advisedId = 0, advisedFlag = "", spokenId = 0, emoteShown = 0;
+const avatarText = id => id === "olddominion" ? "OD" : id === "evillevy" ? "EL" : id === "uncle" ? "UJ" : (id || "?").slice(0, 1).toUpperCase();
+async function loadCoaches() {
+  if (coachList) return coachList;
+  try { coachList = (await api("coaches", {})).coaches; } catch (e) { coachList = []; }
+  return coachList;
+}
+function coachInfo(id) {
+  const c = (coachList || []).find(x => x.id === id);
+  return c ? c : {id, name: id, title: "", elo: null};
+}
+function renderCoaches() {
+  const box = $("coachpick");
+  const list = (coachList || []).filter(c => c.id !== "milo");
+  if (!list.some(c => c.id === coachPick) && list.length) coachPick = list[0].id;
+  box.replaceChildren(...list.map(c => {
+    const b = document.createElement("button");
+    b.className = "coach";
+    b.dataset.key = c.id;
+    b.setAttribute("aria-pressed", c.id === coachPick ? "true" : "false");
+    const name = document.createElement("b"), elo = document.createElement("span"), title = document.createElement("small");
+    name.textContent = c.name;
+    elo.className = "elo";
+    elo.textContent = "elo " + c.elo;
+    title.textContent = c.title;
+    b.append(name, elo, title);
+    b.onclick = () => { coachPick = c.id; localStorage.setItem("jc-coach", c.id); renderCoaches(); };
+    return b;
+  }));
+}
+async function sendEmote(emoji) {
+  const mine = session;
+  if (!mine) return;
+  try {
+    const next = await api("emote", {...mine, emoji});
+    if (session === mine) update(next);
+  } catch (e) { $("error").textContent = e.message; }
+}
 
 async function api(action, data) {
   let res;
@@ -605,10 +672,13 @@ async function pollFriends() {
 function enter(s) {
   session = s; state = null; selected = null; shown = "";
   clearTimeout(friendTimer); friends = null; cards = null;
+  advisedMove = null; advisedId = 0; advisedFlag = ""; spokenId = 0; emoteShown = 0;
   location.hash = s.code + "." + s.token;
   $("lobby").hidden = true; $("friends").hidden = true; $("settings").hidden = true; $("leaders").hidden = true;
   $("game").hidden = false;
   $("board").replaceChildren(); $("promo").hidden = true;
+  $("coachbar").hidden = true; $("coachtext").textContent = ""; $("hint").hidden = true; $("undo").hidden = true;
+  $("emotewel").replaceChildren(); $("emotebar").replaceChildren();
   bannerClosed = false; $("banner").hidden = true;
   $("status").textContent = "Loading…";
   $("rating").textContent = "";
@@ -624,22 +694,110 @@ async function poll() {
   });
   if (session === mine) { clearTimeout(timer); timer = setTimeout(poll, 800); }
 }
-function update(next) {
+function update(next, mode) {
   const text = JSON.stringify(next);
   if (text === shown) return;
   shown = text; state = next; selected = null; bannerClosed = false; $("promo").hidden = true;
+  renderCoach(mode || "new");
   render();
+  markAdvice();
+  renderEmotes();
+  renderEmoteBar();
+}
+// The coach panel: the coach's latest line, Milo's advice or a hint, and the hint /
+// take back buttons. mode: 'new' (a new game state), 'hint' (a hint was asked for),
+// 'undo' (a move was taken back), or 'keep' (only redraw who is showing).
+function renderCoach(mode) {
+  const s = state, cid = s && s.coach;
+  const bar = $("coachbar");
+  if (!cid) { bar.hidden = true; return; }
+  bar.hidden = false;
+  const ci = coachInfo(cid);
+  const avatar = $("coachavatar"), face = $("coachtext");
+  const lines = s.said || [], advice = s.advice || [];
+  const last = lines.at(-1);
+  if (mode !== "keep") {
+    // a new game state: remember which line to show (the end line, an advice note
+    // from Milo or the coach, or the coach's latest words)
+    advisedId = 0; advisedMove = null; advisedFlag = ""; spokenId = last ? last.id : 0;
+    if (!(s.over && last && last.from === "end")) {
+      const a = advice[advice.length - 1];
+      if (a) {
+        advisedId = a.id; advisedMove = a.move;
+        if (mode === "hint") advisedFlag = "hint";
+      }
+    }
+  } else if (last && last.id !== spokenId) {
+    // the coach said something new: show it instead of an old advice note
+    advisedId = 0; advisedMove = null; advisedFlag = ""; spokenId = last.id;
+  }
+  let speaker = cid, text = (last && last.id === spokenId) ? last.text : "";
+  if (s.over && last && last.from === "end") text = last.text;
+  const a = advisedId ? advice.find(x => x.id === advisedId) : null;
+  if (a) { speaker = a.text.startsWith("Milo") ? "milo" : cid; text = a.text; }
+  $("coachname").textContent = speaker === "milo" ? "Milo" : ci.name;
+  avatar.textContent = avatarText(speaker === "milo" ? "milo" : cid);
+  avatar.className = "avatar" + (speaker === "milo" ? " milo" : "");
+  face.textContent = (text || "Your move.") + (a ? " (Green box on the board)" : "");
+  face.className = a ? (advisedFlag || "advice") : "";
+  $("hint").hidden = cid === "milo" || !!s.over;
+  $("undo").hidden = cid === "milo" || !s.can_undo;
+}
+// Green boxes on the two squares of the move the coach (or Milo) suggested.
+// Run after the board is drawn, so a fresh board always gets the marks.
+function markAdvice() {
+  const board = $("board");
+  for (const el of board.querySelectorAll(".sq.advice")) el.classList.remove("advice");
+  if (!advisedMove) return;
+  for (const el of board.querySelectorAll(".sq")) {
+    const sq = Number(el.dataset.sq);
+    if (sq === advisedMove[0] || sq === advisedMove[1]) el.classList.add("advice");
+  }
+}
+function renderEmotes() {
+  const s = state, list = (s && s.emotes) || [];
+  const wel = $("emotewel");
+  if (!list.some(e => e[0] <= emoteShown)) emoteShown = 0;
+  const fresh = list.filter(e => e[0] > emoteShown && e[1] !== s.you);
+  if (!fresh.length) return;
+  emoteShown = Math.max(...list.map(e => e[0]));
+  for (const e of fresh.slice(-3)) {
+    const span = document.createElement("span");
+    span.className = "emote";
+    span.textContent = e[2];
+    span.dataset.id = e[0];
+    wel.append(span);
+    setTimeout(() => span.remove(), 2700);
+    while (wel.children.length > 3) wel.firstChild.remove();
+  }
+}
+function renderEmoteBar() {
+  const bar = $("emotebar"), s = state;
+  if (!bar.dataset.ready) {
+    bar.replaceChildren(...EMOTES.map(emoji => {
+      const b = document.createElement("button");
+      b.textContent = emoji;
+      b.type = "button";
+      b.setAttribute("aria-label", "Send " + emoji);
+      b.onclick = () => sendEmote(emoji);
+      return b;
+    }));
+    bar.dataset.ready = "1";
+  }
+  bar.hidden = !s || !s.ready || !!s.over;
+  if (s && s.coach) bar.hidden = true;
 }
 function ratingLine(s) {
   if (!s.you_name) {
-    return "You are playing as a guest. Log in to play rated games. Bots never change your elo.";
+    return "You are playing as a guest. Log in to play rated games. Coach games never change your elo.";
   }
   const changed = s.change !== null && s.change !== undefined;
   const before = changed ? s.elo - s.change : s.elo;
   let line = s.you_name + ": elo " + before;
   if (changed) line += " → " + s.elo + " (" + (s.change >= 0 ? "+" : "") + s.change + ")";
   if (s.rival) line += " · opponent " + s.rival.name + ": elo " + s.rival.elo;
-  if (s.computer) line += " · Bots do not change elo.";
+  if (s.coach) line += " · Coach games do not change elo.";
+  else if (s.computer) line += " · Bots do not change elo.";
   return line;
 }
 function setPiece(el, p) {
@@ -683,7 +841,7 @@ function render() {
   $("status").classList.toggle("mate", mate);
   $("status").textContent = s.over ? s.over
     : !s.ready ? "Game code " + session.code + ". Share this code with your opponent."
-    : (s.turn === s.you ? "Your move" : s.computer ? "Computer is thinking" : "Opponent's move")
+    : (s.turn === s.you ? "Your move" : s.coach ? coachInfo(s.coach).name + " is thinking" : "Opponent's move")
       + " (you are " + side + ")" + (s.check ? ". Check!" : "")
       + (s.engine ? " Last computer move: " + s.engine + "." : "");
   const parts = s.over ? s.over.split(". ") : [];
@@ -697,6 +855,7 @@ function render() {
   for (let i = 0; i < 64; i++) {
     const sq = flip ? 63 - i : i, p = s.board[sq], el = document.createElement("button");
     const kind = p.toLowerCase(), colour = p === kind ? "b" : "w";
+    el.dataset.sq = sq;
     el.className = "sq" + ((Math.floor(sq / 8) + sq % 8) % 2 ? " dark" : "");
     if (s.last?.includes(sq)) el.classList.add("last");
     if (selected === sq) el.classList.add("sel");
@@ -738,7 +897,16 @@ function send(move) {
 }
 const chosenMode = () => $("mode").value;
 $("host").onclick = () => attempt(async () => enter(await api("new", {auth, variant:chosenMode()})));
-$("solo").onclick = () => attempt(async () => enter(await api("new", {level:$("level").value, variant:chosenMode()})));
+$("solo").onclick = () => attempt(async () => enter(await api("new", {coach:coachPick, variant:chosenMode()})));
+$("hint").onclick = () => attempt(async () => {
+  const r = await api("hint", session);
+  if (state && JSON.stringify(r) === JSON.stringify(state)) renderCoach("hint");
+  else update(r, "hint");
+});
+$("undo").onclick = () => attempt(async () => {
+  const r = await api("undo", session);
+  update(r, "undo");
+});
 $("join").onclick = () => attempt(async () => enter(await api("join", {code:$("code").value.trim(), auth})));
 $("signin").onclick = () => attempt(() => accountAction("login"));
 $("signup").onclick = () => attempt(() => accountAction("signup"));
@@ -755,6 +923,7 @@ $("leave").onclick = () => {
   session = null; clearTimeout(timer); location.hash = "";
   $("game").hidden = true; $("friends").hidden = true; $("leaders").hidden = false;
   $("lobby").hidden = false;
+  $("coachbar").hidden = true; $("emotewel").replaceChildren();
   $("error").textContent = "";
   attempt(refresh);
 };
@@ -796,6 +965,7 @@ $("friendname").onkeydown = e => { if (e.key === "Enter") $("addfriend").click()
 setInterval(() => { if (account && !session) attempt(refreshBadge); }, 15000);
 const [code, token] = location.hash.slice(1).split(".");
 setAccount(null);
+attempt(loadCoaches().then(renderCoaches));
 attempt(loadAccount);
 attempt(loadBoard);
 if (token) enter({code, token});
