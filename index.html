@@ -74,6 +74,21 @@ button.main{background:var(--accent);color:var(--on)}
 .sq.mate{background:#b3123a;animation:mateflash .7s ease-in-out 4}
 .sq.mate::after{content:"✖";position:absolute;inset:0;display:grid;place-items:center;font-size:46cqw;line-height:1;color:#ffd9e2;text-shadow:0 2px 6px #000;pointer-events:none}
 @keyframes mateflash{50%{background:#ff3d63}}
+#modlayer{position:absolute;inset:6px;z-index:2}
+.mnode{position:absolute;width:9.5%;height:9.5%;transform:translate(-50%,-50%);padding:0;border:0;border-radius:50%;background:transparent;z-index:1;display:grid;place-items:center}
+.mnode::after{content:"";width:16%;height:16%;border-radius:50%;background:#17213a44;pointer-events:none}
+.mnode.dark::after{background:#ffffff55}
+.mnode.mlast{background:#f2b63240}
+.mnode.mgo::after{width:34%;height:34%;background:#17213a99}
+.mnode.dark.mgo::after{background:#ffffffcc}
+.mnode.mtake::after{width:74%;height:74%;background:none;border:4px solid #e0527a}
+.mpiece{position:absolute;width:11%;height:11%;transform:translate(-50%,-50%);padding:0;border:0;background:none;z-index:2;display:grid;place-items:center;cursor:pointer}
+.mpiece img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+.mpiece.sel{filter:drop-shadow(0 0 3px #f2b632) drop-shadow(0 0 3px #f2b632)}
+.mpiece.check{background:radial-gradient(circle,#e0527a99 0 45%,transparent 48%)}
+.mpiece.mate{background:radial-gradient(circle,#b3123a 0 48%,transparent 50%)}
+#custommodes{margin-top:20px}
+#modlist .card button{padding:5px 9px;font-size:.82rem}
 .settingname{margin:18px 0 6px;font-weight:700}
 .choices{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
 .choice{display:flex;align-items:center;gap:8px;padding:8px 12px;border:2px solid var(--accent);border-radius:8px;background:var(--panel);color:var(--ink);font-weight:700}
@@ -170,8 +185,8 @@ body.playing main{width:min(100%,1080px)}
 <section id="lobby">
   <p>Jackson can jump to any empty square. It captures and gives check like a queen.</p>
   <p>Online games between two logged-in players change your elo. Games against a coach never change it.</p>
-  <p class="note">Pick a mode: <b>Jackson chess</b> adds the Jackson piece. <b>Standard chess</b> is normal chess.</p>
-  <div class="row"><button class="main" id="host">Host an online game</button><button id="openfriends">Friends</button><button id="opensettings">Settings</button></div>
+  <p class="note">Pick a mode: <b>Jackson chess</b> adds the Jackson piece. <b>Standard chess</b> is normal chess. Custom modes are made in the Mod builder and never change elo.</p>
+  <div class="row"><button class="main" id="host">Host an online game</button><button id="openfriends">Friends</button><button id="opensettings">Settings</button><button id="openbuilder">Mod builder</button></div>
   <p class="note" id="friendnote"></p>
   <div class="row"><input id="code" maxlength="8" placeholder="Game code" aria-label="Game code"><button id="join">Join game</button></div>
   <div class="row">
@@ -194,6 +209,11 @@ body.playing main{width:min(100%,1080px)}
     </label>
     <label class="colorfield"><input type="checkbox" id="adaptive" checked> Adaptive difficulty</label>
   </div>
+  <section id="custommodes">
+    <p class="settingname">Custom game modes</p>
+    <p class="note">Press <b>Add to drop-down</b> to put a custom mode in the mode list above and in the challenge list. Custom modes are always unrated.</p>
+    <div id="modlist"></div>
+  </section>
 </section>
 <section id="leaders">
   <h2>Leaderboard</h2>
@@ -247,6 +267,7 @@ body.playing main{width:min(100%,1080px)}
         <div id="evalbar" hidden aria-hidden="true"><div id="evalfill"></div></div>
         <div id="boardwrap">
           <div id="board"></div>
+          <div id="modlayer" hidden></div>
           <svg id="arrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
           <div id="emotewel" aria-hidden="true"></div>
           <div id="promo" hidden>
@@ -303,7 +324,15 @@ const $ = id => document.getElementById(id);
 const GLYPH = {k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
 const NAMES = {k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn",j:"Jackson"};
 const MODES = {jackson:"Jackson chess", standard:"Standard chess"};
-const modeName = v => MODES[v] || "Jackson chess";
+let modsList = [], pinnedMods = [];
+function modText(v) {
+  const id = String(v || "").startsWith("mod:") ? String(v).slice(4) : String(v || "");
+  const fromCache = modCache[id];
+  if (fromCache) return fromCache.name;
+  const row = modsList.find(m => m.id === id);
+  return row ? row.name : null;
+}
+const modeName = v => MODES[v] || modText(v) || (String(v || "").startsWith("mod:") ? "Custom mode" : "Jackson chess");
 const THEMES = {
   blue:   {name:"Blue",   lt:"#dfe6ee", dk:"#7088ad", lti:"#52617b", dki:"#f1f5fb"},
   green:  {name:"Green",  lt:"#eeeed2", dk:"#769656", lti:"#617a48", dki:"#f4f7e8"},
@@ -373,6 +402,7 @@ let session = null, state = null, selected = null, timer = null, shown = "";
 let auth = localStorage.getItem("jc-auth") || "", account = null;
 let friends = null, cards = null, friendTimer = null;
 let bannerClosed = false;
+let modCache = {}, modLoading = {}, audioCtx = null;
 // Coaches: the list comes from the server. The last pick is kept in this browser.
 let coachList = null, coachPick = localStorage.getItem("jc-coach") || "uncle";
 let advisedMove = null, emoteShown = 0;
@@ -429,6 +459,128 @@ function renderCoaches() {
     return b;
   }));
 }
+function fillModeSelect(sel) {
+  const want = sel.value || "jackson";
+  const opts = [["jackson", "Jackson chess"], ["standard", "Standard chess"]];
+  sel.replaceChildren(...opts.map(([value, text]) => {
+    const o = document.createElement("option"); o.value = value; o.textContent = text; return o;
+  }));
+  const pinned = modsList.filter(m => pinnedMods.includes(m.id));
+  if (pinned.length) {
+    const group = document.createElement("optgroup");
+    group.label = "Custom modes (unrated)";
+    for (const m of pinned) {
+      const o = document.createElement("option");
+      o.value = "mod:" + m.id;
+      o.textContent = m.name;
+      group.append(o);
+    }
+    sel.append(group);
+  }
+  sel.value = [...sel.options].some(o => o.value === want) ? want : "jackson";
+}
+function fillModeSelects() {
+  fillModeSelect($("mode"));
+  fillModeSelect($("challengemode"));
+}
+function renderModList() {
+  const box = $("modlist");
+  if (!box) return;
+  if (!modsList.length) {
+    box.replaceChildren(noteEl("No custom modes yet. Press Mod builder to make one."));
+    return;
+  }
+  box.replaceChildren(...modsList.map(m => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = m.pinned ? "Remove from drop-down" : "Add to drop-down";
+    if (!account) { b.disabled = true; b.title = "Log in to use custom modes"; }
+    else b.onclick = () => attempt(async () => {
+      await api("mod-pin", {auth, id: m.id, pin: !m.pinned});
+      await loadMods();
+    });
+    return cardEl(m.name + " · by " + m.author + (m.about ? " — " + m.about : ""), [b]);
+  }));
+}
+async function loadMods() {
+  const mine = auth;
+  let r;
+  try { r = await api("mods", mine ? {auth: mine} : {}); } catch (e) { return; }
+  if (auth !== mine) return;
+  modsList = r.mods || [];
+  pinnedMods = r.pinned || [];
+  fillModeSelects();
+  renderModList();
+}
+function ensureMod(id) {
+  if (modCache[id]) return Promise.resolve(modCache[id]);
+  if (!modLoading[id]) {
+    modLoading[id] = api("mod", {id}).then(r => {
+      modCache[id] = r.mod;
+      delete modLoading[id];
+      return r.mod;
+    }).catch(e => { delete modLoading[id]; throw e; });
+  }
+  return modLoading[id];
+}
+function playTone(name) {
+  const tones = {
+    click: {gain: .12, seq: [[720, 0, .05, "square"]]},
+    pop: {gain: .2, seq: [[920, 0, .11, "sine"]]},
+    thud: {gain: .3, seq: [[140, 0, .2, "triangle"]]},
+    chime: {gain: .16, seq: [[1040, 0, .28, "sine"], [1560, .04, .3, "sine"]]},
+    buzz: {gain: .15, seq: [[110, 0, .22, "sawtooth"]]},
+    trill: {gain: .16, seq: [[900, 0, .12, "sine"], [1200, .1, .12, "sine"], [1500, .2, .2, "sine"]]}
+  };
+  const spec = tones[name];
+  if (!spec) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    const t0 = audioCtx.currentTime + 0.01;
+    for (const [freq, offset, dur, type] of spec.seq) {
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(spec.gain, t0 + offset);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + dur);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t0 + offset);
+      osc.stop(t0 + offset + dur + .02);
+    }
+  } catch (e) {}
+}
+function playSoundSpec(spec) {
+  if (!spec) return;
+  if (spec.audio) {
+    try {
+      const a = new Audio(spec.audio);
+      a.volume = .85;
+      const p = a.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+  } else if (spec.tone) playTone(spec.tone);
+}
+function playModSound(event) {
+  const s = state, def = s && s.mod_id ? modCache[s.mod_id] : null;
+  if (!def || !def.sounds) return;
+  playSoundSpec(def.sounds[event]);
+}
+function playStateSounds(prev, next) {
+  if (!prev || !next.mod_id || prev.variant !== next.variant) return;
+  const def = modCache[next.mod_id];
+  if (!def) return;
+  if (next.over && !prev.over) {
+    playModSound(next.over.startsWith("Checkmate") ? "checkmate" : "end");
+    return;
+  }
+  if (JSON.stringify(next.last) !== JSON.stringify(prev.last)) {
+    const ev = next.event;
+    if (ev === "move" || ev === "capture" || ev === "check") playModSound(ev);
+  }
+}
 async function sendEmote(emoji) {
   const mine = session;
   if (!mine) return;
@@ -481,9 +633,11 @@ function setAccount(next) {
       " · " + account.wins + "W " + account.losses + "L " + account.draws + "D";
     attempt(refreshBadge);
     attempt(loadBoard);
+    attempt(loadMods);
   } else {
     $("friendnote").textContent = "";
     friends = null; cards = null;
+    attempt(loadMods);
   }
 }
 async function loadAccount() {
@@ -624,7 +778,10 @@ function renderFriends() {
         cardButton("Play", async () => { if (c.code && c.token) enter({code:c.code, token:c.token}); }, true)
       ]));
     } else {
-      ready.push(cardEl(c.name + " (elo " + c.elo + ") challenges you to a rated " + modeName(c.variant) + " game. You would be Black.", [
+      const custom = String(c.variant || "").startsWith("mod:");
+      ready.push(cardEl(c.name + " (elo " + c.elo + ") challenges you to " +
+        (custom ? "a custom " + modeName(c.variant) + " game" : "a rated " + modeName(c.variant) + " game") +
+        ". You would be Black.", [
         cardButton("Accept", async () => {
           const g = await api("challenge-answer", {auth, id:c.id, accept:true});
           enter(g);
@@ -805,6 +962,7 @@ function enter(s) {
   $("lobby").hidden = true; $("friends").hidden = true; $("settings").hidden = true; $("leaders").hidden = true;
   $("game").hidden = false;
   $("board").replaceChildren(); $("promo").hidden = true;
+  $("modlayer").hidden = true; $("modlayer").replaceChildren();
   $("coachcard").hidden = true; $("milocard").hidden = true; $("review").hidden = true;
   $("coachtext").textContent = ""; $("milotext").textContent = ""; $("offertext").hidden = true;
   $("hint").hidden = true; $("undo").hidden = true; $("retry").hidden = true; $("reveal").hidden = true;
@@ -827,9 +985,11 @@ async function poll() {
   if (session === mine) { clearTimeout(timer); timer = setTimeout(poll, 800); }
 }
 function update(next, mode) {
+  const prev = state;
   const text = JSON.stringify(next);
   if (text === shown) return;
   shown = text; state = next; selected = null; bannerClosed = false; $("promo").hidden = true;
+  if (next.mod_id) ensureMod(next.mod_id).then(() => { if (state === next) render(); }).catch(() => {});
   renderCoach();
   render();
   markAdvice();
@@ -837,6 +997,7 @@ function update(next, mode) {
   renderEmotes();
   renderEmoteBar();
   renderReview();
+  playStateSounds(prev, next);
 }
 // The coach card on the right of the board shows the coach's latest line, a hint
 // or the coach's reaction. Milo's card on the left shows when Milo turns up.
@@ -965,6 +1126,7 @@ function renderEmotes() {
   const fresh = list.filter(e => e[0] > emoteShown);
   if (!fresh.length) return;
   emoteShown = Math.max(...list.map(e => e[0]));
+  playModSound("emote");
   for (const e of fresh.slice(-3)) {
     const span = document.createElement("span");
     span.className = "emote";
@@ -995,6 +1157,12 @@ function renderEmoteBar() {
   bar.hidden = !s || !s.ready || !!s.over;
 }
 function ratingLine(s) {
+  if (s.mod_id) {
+    if (!s.you_name) return "You are playing as a guest. Custom mod games never change your elo.";
+    let line = s.you_name + ": elo " + s.elo;
+    if (s.rival) line += " · opponent " + s.rival.name + ": elo " + s.rival.elo;
+    return line + " · Custom mod games do not change elo.";
+  }
   if (!s.you_name) {
     return "You are playing as a guest. Log in to play rated games. Coach games never change your elo.";
   }
@@ -1039,12 +1207,105 @@ function paintBoard(el) {
   el.style.setProperty("--lti", t.lti);
   el.style.setProperty("--dki", t.dki);
 }
+function modKey(x, y) { return x + "," + y; }
+function modCoordText(x, y) {
+  const files = "abcdefgh";
+  if (x % 2 === 0 && y % 2 === 0) return files[x / 2] + (8 - y / 2);
+  return "point " + x + "," + y;
+}
+function renderModBoard(s) {
+  const def = modCache[s.mod_id];
+  // Custom modes always show the board from White's side, so the 15x15 lattice
+  // and the starting board in the builder keep the same orientation for both players.
+  const base = [];
+  for (let i = 0; i < 64; i++) {
+    const sq = i, el = document.createElement("div");
+    el.className = "sq" + ((Math.floor(sq / 8) + sq % 8) % 2 ? " dark" : "");
+    if (i % 8 === 0) setCoord(el, "rank", String(8 - Math.floor(sq / 8)));
+    if (i >= 56) setCoord(el, "file", "abcdefgh"[sq % 8]);
+    base.push(el);
+  }
+  $("board").replaceChildren(...base);
+  const layer = $("modlayer");
+  layer.hidden = false;
+  layer.replaceChildren();
+  if (!def) return;
+  const pieces = s.pieces || [];
+  const occ = new Map(pieces.map(p => [modKey(p.x, p.y), p]));
+  const selKey = typeof selected === "string" ? selected : null;
+  const moves = s.moves || [];
+  const choices = new Map();
+  if (selKey) for (const m of moves) if (modKey(m.from[0], m.from[1]) === selKey) choices.set(modKey(m.to[0], m.to[1]), m);
+  const lastKeys = new Set();
+  if (Array.isArray(s.last) && s.last.length === 2 && Array.isArray(s.last[0])) {
+    lastKeys.add(modKey(s.last[0][0], s.last[0][1]));
+    lastKeys.add(modKey(s.last[1][0], s.last[1][1]));
+  }
+  const nodes = [], pcs = [];
+  for (let y = 0; y < 15; y++) for (let x = 0; x < 15; x++) {
+    const key = modKey(x, y), p = occ.get(key), el = document.createElement("button");
+    el.type = "button";
+    el.className = "mnode" + (((x >> 1) + (y >> 1)) % 2 ? " dark" : "");
+    el.style.left = ((x + 1) / 16 * 100) + "%";
+    el.style.top = ((y + 1) / 16 * 100) + "%";
+    if (lastKeys.has(key)) el.classList.add("mlast");
+    if (choices.has(key)) el.classList.add(p ? "mtake" : "mgo");
+    el.setAttribute("aria-label", modCoordText(x, y));
+    el.onclick = () => clickMod(x, y);
+    nodes.push(el);
+  }
+  for (const p of pieces) {
+    const cfg = def.pieces[p.k] || {};
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "mpiece";
+    el.style.left = ((p.x + 1) / 16 * 100) + "%";
+    el.style.top = ((p.y + 1) / 16 * 100) + "%";
+    if (selKey === modKey(p.x, p.y)) el.classList.add("sel");
+    if (s.check && p.c === s.turn && cfg.royal) el.classList.add(s.over ? "mate" : "check");
+    const img = document.createElement("img");
+    img.alt = ""; img.draggable = false;
+    img.src = p.c === "w" ? cfg.image_white : cfg.image_black;
+    el.append(img);
+    el.setAttribute("aria-label", (p.c === "w" ? "White " : "Black ") + (cfg.name || p.k) + " on " + modCoordText(p.x, p.y));
+    el.onclick = () => clickMod(p.x, p.y);
+    pcs.push(el);
+  }
+  layer.append(...nodes, ...pcs);
+}
+function clickMod(x, y) {
+  const s = state;
+  if (!s || !s.mod_id) return;
+  const key = modKey(x, y), selKey = typeof selected === "string" ? selected : null;
+  const moves = s.moves || [];
+  if (selKey) {
+    const chosen = moves.find(m => modKey(m.from[0], m.from[1]) === selKey && modKey(m.to[0], m.to[1]) === key);
+    if (chosen) { selected = null; return sendMod(chosen); }
+  }
+  const mine = (s.pieces || []).find(p => p.x === x && p.y === y && p.c === s.you);
+  if (mine && moves.some(m => modKey(m.from[0], m.from[1]) === key)) {
+    selected = selected === key ? null : key;
+    playModSound("select");
+    render();
+    return;
+  }
+  selected = null;
+  render();
+}
+function sendMod(move) {
+  $("promo").hidden = true;
+  attempt(async () => update(await api("move", {...session, move})));
+}
 function render() {
   const s = state, flip = s.you === "b";
   const side = s.you === "w" ? "White" : "Black";
+  const isMod = !!s.mod_id;
   paintBoard($("board"));
   const mate = !!s.over && s.over.startsWith("Checkmate");
-  $("gamemode").textContent = modeName(s.variant) + " · you are " + side;
+  const modeLabel = isMod
+    ? ((modCache[s.mod_id] && modCache[s.mod_id].name) || s.mod_name || "Custom mode") + " (custom, unrated)"
+    : modeName(s.variant);
+  $("gamemode").textContent = modeLabel + " · you are " + side;
   $("status").classList.toggle("mate", mate);
   $("status").textContent = s.over ? s.over
     : !s.ready ? "Game code " + session.code + ". Share this code with your opponent."
@@ -1060,6 +1321,12 @@ function render() {
   $("banner").hidden = !s.over || bannerClosed;
   $("rating").textContent = ratingLine(s);
   $("resign").hidden = !!s.over || !s.ready;
+  if (isMod) {
+    renderModBoard(s);
+    return;
+  }
+  $("modlayer").hidden = true;
+  $("modlayer").replaceChildren();
   const cells = [];
   for (let i = 0; i < 64; i++) {
     const sq = flip ? 63 - i : i, p = s.board[sq], el = document.createElement("button");
@@ -1162,6 +1429,7 @@ $("rematch").onclick = () => attempt(async () => {
 });
 $("openfriends").onclick = openFriends;
 $("opensettings").onclick = openSettings;
+$("openbuilder").onclick = () => { location.href = "builder.html"; };
 function setCustomColour(which, value) {
   if (!validHex(value)) return;
   if (!look.custom) {
@@ -1198,6 +1466,7 @@ setInterval(() => { if (account && !session) attempt(refreshBadge); }, 15000);
 const [code, token] = location.hash.slice(1).split(".");
 setAccount(null);
 attempt(loadCoaches().then(renderCoaches));
+attempt(loadMods);
 attempt(loadAccount);
 attempt(loadBoard);
 if (token) enter({code, token});

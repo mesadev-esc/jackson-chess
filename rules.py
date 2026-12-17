@@ -201,6 +201,8 @@ def result(pos, history):
         return "Draw by the 50-move rule."
     if history.count(pos.key()) >= 3:
         return "Draw by repetition."
+    if getattr(pos, "custom", False):
+        return None  # custom modes can have any pieces, so the chess material rule is not used
     rest = sorted(p.lower() for p in pos.board if p not in ".Kk")
     if rest in ([], ["b"], ["n"]):
         return "Draw: not enough material to mate."

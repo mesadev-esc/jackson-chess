@@ -1,105 +1,91 @@
-# Mod system plan
+# Mod system
 
-This is the plan only. No mod code is in the game yet. The aim is a mod builder:
-players make a piece, give it moves and attack rules, and play it without
-writing code.
-
-## Why the current rules need a step first
-
-`rules.py` knows three fixed things: the piece letters, the move generator and
-the attack test. The Jackson piece is written into all three. A mod system needs
-a table of piece kinds that those three functions read at run time.
+The mod builder is built. Press **Mod builder** in the menu to open
+`builder.html`. This file describes what a mod holds and how the game plays it.
 
 ## What a mod holds
 
 ```
 mod = {
-  "id": "m1a2b3", "name": "Dragon chess", "author": "sam", "version": 1,
-  "ranked": false,                 # true = games change elo
-  "start": "standard" | "jackson" | own 64-letter start board,
-  "pieces": [ piece, ... ]
+  "id": "m1a2b3c4", "name": "Dragon chess", "author": "sam", "about": "...",
+  "unranked": true,
+  "pieces": {
+    "d": {
+      "letter": "d", "name": "Dragon", "value": 700,
+      "royal": false, "mobile": true, "mirror": true,
+      "image_white": "data:image/...", "image_black": "data:image/...",
+      "custom_image": false,          # false = a picture was generated
+      "moves": [rule, ...],
+      "attacks": "same" | "none" | [rule, ...]
+    }, ...
+  },
+  "start": [ {"k": "k", "c": "w", "x": 14, "y": 14}, ... ],
+  "sounds": {
+    "select": {"audio": null, "tone": "click"},
+    "move": {"audio": "data:audio/...", "tone": null}, ...
+  }
 }
-piece = {
-  "letter": "d",                   # one letter, a-z or A-Z / unique lower case
-  "name": "Dragon",
-  "glyph": "🜲",                    # any text shown on the square
-  "value": 700,                    # for the computer only
-  "royal": false,                  # true = the king of that side
-  "move": [ rule, ... ],           # squares it can move to
-  "attack": [ rule, ... ],         # squares it attacks (check and capture)
-  "flags": { "jump": false, "promotes": false }
-}
-rule = { "kind": "leap" | "slide" | "hop" | "any_empty", ... }
+rule = {"kind": "leap", "offsets": [[dx, dy], ...], "jump": true}
+     | {"kind": "slide", "dirs": [[dx, dy], ...], "range": 0, "jump": false}
+     | {"kind": "any_empty"}
 ```
 
-### Movement rules
+## The 15x15 board
 
-- `slide`: directions from `[[1,0],[-1,0],[0,1],[0,-1],[1,1],...]`; it stops at
-  the first piece, and may capture an enemy piece there.
-- `leap`: a fixed list of offsets, like the knight `[[1,2],[2,1],...]`.
-- `hop`: like a leap, but it may jump over pieces.
-- `any_empty`: any empty square on the board. This is the Jackson jump.
-- `range`: a maximum number of steps for `slide` and `leap`.
+Positions are integer points on a 15x15 lattice, from 0 to 14 on each side.
+Even coordinates are the centres of the 64 squares (0,0 is a8; 14,14 is h1).
+Odd coordinates sit on a square edge or corner, so pieces can start and move
+between squares. The page draws the 8x8 squares and lays the pieces and click
+points over them at `(coord + 1) / 16` of the board width.
 
-### Attack rules
+## Movement and attacks
 
-An attack rule is separate from the move rule, so a piece can move one way and
-give check another way. A pawn is the usual example: it moves forward and
-attacks diagonally. The default is `attack = move`.
+- `leap`: a fixed list of offsets. With `jump` off, long leaps stop at the
+  first piece on the line between the start and the target. Knight-style
+  offsets have no lattice point in between.
+- `slide`: repeats a primitive direction up to `range` cells (0 = any
+  distance). It stops at the first piece unless `jump` is on. It may land on
+  an empty cell (move) or an enemy piece (capture).
+- `any_empty`: the Jackson jump. It can move to any empty square centre, and
+  as an attack it reaches every point that is not occupied by its own side.
+- A piece's **move** rules give quiet moves only. Its **attack** rules give
+  captures and check. `attacks: "same"` uses the move rules for both,
+  `"none"` means it never attacks or captures. A custom attack list can differ
+  from the move list, like a pawn moving forward and attacking diagonally.
+- `mobile: false` turns off all moves. With `attacks: "same"` it is a wall;
+  with a custom attack list it can still attack without moving.
+- `mirror: true` flips `dy` for Black.
+- `royal: true` marks the king of that side. A move is legal only when it
+  leaves every royal piece of the mover safe. Each side needs a royal piece on
+  the starting board.
+- Custom modes do not use castling, en passant or pawn promotion. The rules
+  engine is in `mods.py` and does not share the Jackson chess move code.
 
-- `"same"`: attack exactly where it can move.
-- `"only"`: attack but never move there, for example a pawn's diagonal.
-- `"none"`: a piece that never attacks, for example a wall.
+## Limits and checks
 
-`attacked()` in `rules.py` must read the attack list of every piece kind. If a
-mod adds a piece, the check test must know it, or the king can be "safe" in a
-square that is in fact attacked.
+- A mod can hold 16 piece kinds, 64 starting pieces, 64 move/attack targets per
+  list, one picture per piece, and seven sound events.
+- Uploaded pictures are resized in the builder and stored as data URLs; pieces
+  without a picture get a generated SVG badge for White and Black.
+- Sounds can be an uploaded audio data URL or a generated tone: `click`, `pop`,
+  `thud`, `chime`, `buzz` or `trill`.
+- The server checks every mod again before saving (`mods.clean_mod`). The
+  browser copy is only a helper.
+- Mods are stored in the same document as the accounts (`accounts.mods`), so
+  they persist through `store.py` (JSON file and MongoDB Atlas).
 
-## Work in four phases
+## Playing and challenging
 
-1. **Piece table (no UI).** Move the letters, `VALUES`, `_pseudo()` and
-   `attacked()` to a `piece` description that `rules.py` reads. Make the
-   Jackson piece a built-in entry in that table. The Jackson game must play
-   exactly as it does today; the standard mode is the proof.
-2. **Rules files.** `mods.py`: load and save mods in the same store as the
-   accounts, check a mod (one royal piece per side, every letter known, every
-   offset inside the board, no rule that lets a piece capture its own king),
-   and build a `Position` from a mod. Add `Game(mod=...)` in `server.py`.
-3. **Builder page.** A second page, `builder.html`, with an 8x8 board:
-   - click a square to add a step, `Shift`+click for a slide;
-   - a jump switch, a capture switch, a move/attack switch;
-   - a name, a letter, a glyph, a value and a live "what it attacks" overlay;
-   - **Test** puts the piece on a board against a king, so the player can see
-     the moves before saving;
-   - **Save** sends the mod to the server.
-   The board drawing code can come from `index.html`; keep it in one shared
-   `<script>` file when this starts.
-4. **Play a mod.** A "Mods" list in the lobby: pick a mod, then host, join or
-   play the computer. A game view shows the mod name. The computer engine
-   needs a fallback: Stockfish only understands standard chess, so mod games
-   use the built-in search with the mod's piece values.
-
-## Rules to keep the game fair
-
-- The server always checks moves. A mod changes the rules, never the checks.
-- Elo changes only for a mod marked `ranked` by the server, and only between
-  two logged-in players. Unranked mods stay out of the leaderboard, or get
-  their own leaderboard per mod later.
-- A save must pass the checker on the server; the browser copy is only a
-  helper.
-- Limit a move list to about 64 moves per piece, so one mod cannot slow the
-  server down.
-
-## Test plan
-
-- Standard chess perft: depth 1 = 20, depth 2 = 400, depth 3 = 8902. It proves
-  the new piece table still gives the real rules.
-- Jackson moves before and after the change must match.
-- A mod with a leaping piece gives check through a blocker only when
-  `jump`/`hop` says so.
-- A mod with no royal piece is rejected.
-
-## First mod to ship
-
-**Jackson chess**, built with the builder as a normal mod. That proves the
-system can hold the game that exists today.
+- **Add to drop-down** stores a pinned mode on the player's account
+  (`mod-pin`). Pinned modes appear in the lobby mode list and the Friends
+  challenge list as `mod:<id>`.
+- Custom games are always unrated: `Game.rate()` never changes elo for a mod,
+  but its challenge card is removed when the game ends.
+- A custom challenge stores `variant = "mod:<id>"`. When accepted, the server
+  builds the game with a copy of that mod.
+- View updates carry the mod id, the piece list with lattice coordinates, and
+  the last sound event (`move`, `capture`, `check`, `checkmate`, `end`). The
+  page fetches the full mod once and plays its sounds for selects, moves,
+  checks, game end and emotes.
+- Rematch keeps the same mod. Coach games are only for Jackson and Standard
+  chess.

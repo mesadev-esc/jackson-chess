@@ -21,6 +21,7 @@ lock = threading.RLock()
 users = {}             # lower-case username -> record
 sessions = {}          # token -> lower-case username
 challenges = {}        # id -> challenge record
+mods = {}              # custom mode id -> saved mod (mods.py)
 loaded = False
 
 
@@ -36,6 +37,7 @@ def _load():
         if isinstance(rec, dict) and isinstance(rec.get("hash"), str):
             rec.setdefault("friends", [])
             rec.setdefault("requests", [])
+            rec.setdefault("pinned", [])
             users[key] = rec
     for token, key in (data.get("sessions") or {}).items():
         if key in users:
@@ -43,10 +45,13 @@ def _load():
     for cid, rec in (data.get("challenges") or {}).items():
         if isinstance(rec, dict) and rec.get("from") in users and rec.get("to") in users:
             challenges[cid] = rec
+    for mid, rec in (data.get("mods") or {}).items():
+        if isinstance(rec, dict) and isinstance(rec.get("pieces"), dict):
+            mods[mid] = rec
 
 
 def _save():
-    store.save({"users": users, "sessions": sessions, "challenges": challenges})
+    store.save({"users": users, "sessions": sessions, "challenges": challenges, "mods": mods})
 
 
 def _key(username):
@@ -92,7 +97,7 @@ def signup(username, password):
         users[key] = {"name": name, "salt": salt, "hash": _hash(password, salt),
                       "elo": START_ELO, "wins": 0, "losses": 0, "draws": 0,
                       "games": 0, "created": int(time.time()),
-                      "friends": [], "requests": []}
+                      "friends": [], "requests": [], "pinned": []}
         return _enter(key)
 
 
@@ -299,7 +304,7 @@ def friend_remove(token, name):
 # --- challenges ------------------------------------------------------------
 
 def challenge_new(token, name, variant="jackson"):
-    """Invite a friend to a rated game. You play White."""
+    """Invite a friend to a game. You play White. Built-in modes are rated; mods are not."""
     with lock:
         _load()
         my_key, me, other_key, other = _other_name(token, name)
@@ -405,3 +410,19 @@ def challenge_cancel(token, cid):
             del challenges[str(cid)]
             _save()
         return {"ok": True}
+
+
+def mod_pin(token, mid, pin=True):
+    """Put a custom mode in the game-mode drop-down, or take it out."""
+    with lock:
+        _load()
+        key, me = _logged_in(token)
+        mid = str(mid or "")
+        pinned = me.setdefault("pinned", [])
+        if pin:
+            if mid not in pinned:
+                pinned.append(mid)
+        elif mid in pinned:
+            pinned.remove(mid)
+        _save()
+        return {"pinned": list(pinned)}
