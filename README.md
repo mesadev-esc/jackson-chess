@@ -38,7 +38,7 @@ A page opened from a local server (`http://localhost:8000` or `127.0.0.1`) calls
 
 - Anyone can sign up with a username and a password of 6 or more characters. Every new account starts at elo 350.
 - Passwords are stored as salted PBKDF2-SHA256 hashes in `accounts.json`. Plain passwords are never saved.
-- Only online games where **both** players are logged in change elo. Coach games and games with a guest never change it.
+- Only online games where **both** players are logged in change elo. Coach games and games with a guest never change it. The page sends your login with coach games, so a logged-in player stays logged in there and never sees the guest line.
 - A game is rated once, at the moment it ends (checkmate, stalemate, draw, resignation). The result cannot be counted twice.
 - The rating change uses the standard Elo formula that chess.com describes, with K = 20 and a 400 point cap on the rating gap:
   `expected = 1 / (1 + 10 ^ ((opponent elo - your elo) / 400))` and `new elo = old elo + round(20 * (score - expected))`, where score is 1 for a win, 0.5 for a draw and 0 for a loss. Ratings do not go below 100.
@@ -80,7 +80,7 @@ In a coach game:
 - **Hint** asks the coach for a move. The squares and an arrow of the suggested move are green.
 - **Take back** undoes your last move and the coach's reply.
 - After a Mistake or a Blunder, the coach offers **Try again**. Take your move back, look for a better move, and press **Show best move** when you want the answer. If your next move is good, the coach says so.
-- **Emotes** work in coach games too. The coach answers your emote with an emoji of their own.
+- **Emotes** work in coach games too. Everyone in the game sees the emoji you sent.
 - When the game ends, the coach says a last line and **Game review** lists every move you made with its label, plus a short summary.
 
 Coach games never change elo. The coach list and its strength live in `coaches.py`. The old `level` option (`easy`, `medium`, `hard`) still works on the server for old links, but the page no longer shows it.
@@ -91,7 +91,11 @@ Put the coach pictures in the `coach-icons` folder next to `server.py`. The serv
 
 ## Emotes
 
-In any game, press one of the six emote buttons under the board (👍 Like, 😂 Laugh, 😮 Wow, 😢 Sad, 😡 Angry, 👋 Wave). The emote pops up over the board on the other screen for a few seconds. Emotes are not shown to the player who sent them, and the server ignores unknown emote values. In an online game the other player sees the emote; in a coach game the coach answers with an emote of their own.
+In any game, press one of the six emote buttons under the board (👍 Like, 😂 Laugh, 😮 Wow, 😢 Sad, 😡 Angry, 👋 Wave). The emote you pressed pops up over the board for you and for the other player for a few seconds. The server ignores unknown emote values.
+
+## Rematch and checkmate
+
+When a game ends, a banner shows over the board. After a checkmate the banner also shows a short GIF. The **Rematch** button starts a new game with the same settings: in a coach game a new game with the same coach, tone and mode; in an online game the other player sees **Join rematch** and joins the new game.
 
 ## Pawn promotion
 

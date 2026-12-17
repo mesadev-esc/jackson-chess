@@ -669,24 +669,6 @@ def end_line(cid, outcome, result_text=""):
     return RNG.choice(_pool(cid, "", outcome)).format(name=name) + tail(result_text)
 
 
-# --- emote reactions -----------------------------------------------------------------
-
-# What each coach sends back when the player uses an emote in a coach game.
-EMOTE_REACTIONS = {
-    "uncle": {"default": ["👍", "👋"], "😡": ["😢"], "😂": ["👍"], "😮": ["😮"], "😢": ["👍"], "👍": ["👍"], "👋": ["👋"]},
-    "olddominion": {"default": ["👋", "👍"], "😡": ["😮"], "😂": ["😂", "👍"], "😮": ["😮"], "😢": ["👍"], "👍": ["👍", "👋"], "👋": ["👋"]},
-    "kevin": {"default": ["👍"], "😡": ["😮"], "😂": ["👍"], "😮": ["😮"], "😢": ["👍"], "👍": ["👍"], "👋": ["👋"]},
-    "evillevy": {"default": ["😂"], "😡": ["😂"], "😂": ["😡"], "😮": ["😂"], "😢": ["😂"], "👍": ["😂"], "👋": ["😂"]},
-}
-
-
-def emote_reply(cid, emoji):
-    """The coach's emote answer to the player's emote."""
-    table = EMOTE_REACTIONS.get(cid) or EMOTE_REACTIONS["kevin"]
-    pool = table.get(emoji) or table["default"]
-    return RNG.choice(pool)
-
-
 # --- background review ----------------------------------------------------------------
 
 def _game_lock():

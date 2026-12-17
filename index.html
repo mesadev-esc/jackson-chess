@@ -68,6 +68,9 @@ button.main{background:var(--accent);color:var(--on)}
 #banner.mate{background:#2a0d18f2;box-shadow:inset 0 0 0 6px #e0527a}
 #banner.mate b{color:#ff6b8c}
 #banner.mate span{font-size:1.15rem;font-weight:700}
+#bannergif{display:block;width:min(46%,150px);max-height:30%;object-fit:contain;border-radius:10px}
+.bannerbtns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#banner.mate #rematch{background:#ff6b8c;border-color:#ff6b8c;color:#17213a}
 .sq.mate{background:#b3123a;animation:mateflash .7s ease-in-out 4}
 .sq.mate::after{content:"✖";position:absolute;inset:0;display:grid;place-items:center;font-size:46cqw;line-height:1;color:#ffd9e2;text-shadow:0 2px 6px #000;pointer-events:none}
 @keyframes mateflash{50%{background:#ff3d63}}
@@ -251,9 +254,13 @@ body.playing main{width:min(100%,1080px)}
             <div id="promooptions"></div>
           </div>
           <div id="banner" hidden>
+            <img id="bannergif" src="https://media.tenor.com/LYLRGi1SCl8AAAAM/w-chews.gif" alt="" referrerpolicy="no-referrer" hidden>
             <b id="bannertitle"></b>
             <span id="bannertext"></span>
-            <button id="showboard">Show board</button>
+            <div class="bannerbtns">
+              <button id="rematch">Rematch</button>
+              <button id="showboard">Show board</button>
+            </div>
           </div>
         </div>
       </div>
@@ -955,7 +962,7 @@ function renderEmotes() {
   const s = state, list = (s && s.emotes) || [];
   const wel = $("emotewel");
   if (!list.some(e => e[0] <= emoteShown)) emoteShown = 0;
-  const fresh = list.filter(e => e[0] > emoteShown && e[1] !== s.you);
+  const fresh = list.filter(e => e[0] > emoteShown);
   if (!fresh.length) return;
   emoteShown = Math.max(...list.map(e => e[0]));
   for (const e of fresh.slice(-3)) {
@@ -1048,6 +1055,8 @@ function render() {
   $("bannertitle").textContent = mate ? "Checkmate!" : (parts[0] || "").replace(/\.$/, "");
   $("bannertext").textContent = mate ? parts.slice(1).join(" ") : "";
   $("banner").className = mate ? "mate" : "";
+  $("bannergif").hidden = !mate;
+  $("rematch").textContent = s.rematch ? "Join rematch" : "Rematch";
   $("banner").hidden = !s.over || bannerClosed;
   $("rating").textContent = ratingLine(s);
   $("resign").hidden = !!s.over || !s.ready;
@@ -1105,7 +1114,7 @@ function send(move) {
 const chosenMode = () => $("mode").value;
 $("host").onclick = () => attempt(async () => enter(await api("new", {auth, variant:chosenMode()})));
 $("solo").onclick = () => attempt(async () => enter(await api("new", {
-  coach: coachPick, variant: chosenMode(), tone: $("tone").value, adaptive: $("adaptive").checked
+  coach: coachPick, variant: chosenMode(), tone: $("tone").value, adaptive: $("adaptive").checked, auth
 })));
 $("hint").onclick = () => attempt(async () => update(await api("hint", session)));
 $("undo").onclick = () => attempt(async () => update(await api("undo", session)));
@@ -1146,6 +1155,11 @@ $("leave").onclick = () => {
   attempt(refresh);
 };
 $("showboard").onclick = () => { bannerClosed = true; $("banner").hidden = true; };
+$("rematch").onclick = () => attempt(async () => {
+  if (!session || !state || !state.over) return;
+  const next = state.rematch ? await api("join", {code: state.rematch, auth}) : await api("rematch", session);
+  enter(next);
+});
 $("openfriends").onclick = openFriends;
 $("opensettings").onclick = openSettings;
 function setCustomColour(which, value) {
