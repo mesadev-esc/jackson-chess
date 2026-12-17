@@ -44,6 +44,7 @@ class Game:
         self.last = None
         self.engine = None
         self.challenge = None
+        self.rematch = None
         self.touched = time.time()
         # coach game state
         self.said = []
@@ -234,12 +235,13 @@ class Game:
                 "variant": self.variant, "mode": rules.VARIANTS[self.variant],
                 "check": self.pos.in_check(), "engine": self.engine,
                 "computer": self.level is not None or self.coach is not None,
-                "coach": self.coach, "emotes": [e for e in self.emotes if e[1] != colour],
+                "coach": self.coach, "emotes": list(self.emotes),
                 "can_undo": bool(self.coach and self.coach != "milo" and not self.over
                                  and not self.pending and len(self.history) >= 2
                                  and turn == colour),
                 "moves": self.pos.legal_moves() if mine else [],
                 "you_name": user, "elo": accounts.elo_of(user),
+                "rematch": self.rematch if self.over else None,
                 "rival": accounts.public_by_name(rival),
                 "change": (self.rated or {}).get(user)}
         if self.coach:
@@ -460,6 +462,31 @@ def handle(action, data):
             if game.coach:
                 game.finish_coach()
             return game.view(token)
+        if action == "rematch":
+            if not game.over:
+                raise ValueError("The game is not over")
+            user = game.users.get(token)
+            if game.coach or game.level is not None:
+                # a coach or computer game: a fresh game with the same settings
+                player_elo = accounts.elo_of(user) if user else game.player_elo
+                code = new_code()
+                games[code] = fresh = Game(game.level, game.variant, game.coach,
+                                           adaptive=game.adaptive, tone=game.tone,
+                                           player_elo=player_elo)
+                if fresh.coach:
+                    fresh.say("coach", coaches.greeting(fresh.coach))
+                    threading.Thread(target=nudge_turn, args=(fresh,), daemon=True).start()
+                return {"code": code, "token": fresh.seat("w", user)}
+            # an online game: one player opens a new game, the other joins it
+            other = games.get(game.rematch) if game.rematch else None
+            if other and not other.over and len(other.players) < 2:
+                if user and user in other.users.values():
+                    raise ValueError("That rematch is already yours")
+                return {"code": game.rematch, "token": other.seat("b", user)}
+            code = new_code()
+            games[code] = fresh = Game(None, game.variant)
+            game.rematch = code
+            return {"code": code, "token": fresh.seat("w", user)}
         if action == "move":
             wanted = data.get("move")
             move = next((m for m in game.view(token)["moves"] if list(m) == wanted), None)
@@ -536,12 +563,6 @@ def handle(action, data):
             game.stamp += 1
             game.emotes.append([game.stamp, seat, emoji, now])
             del game.emotes[:-8]
-            if game.coach in coaches.COACHES and not game.over:
-                # in a coach game the coach answers with an emote the player can see
-                reply = coaches.emote_reply(game.coach, emoji)
-                game.stamp += 1
-                game.emotes.append([game.stamp, "b" if seat == "w" else "w", reply, now])
-                del game.emotes[:-8]
             return game.view(token)
         raise ValueError("Unknown action")
 
