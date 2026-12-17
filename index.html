@@ -38,9 +38,14 @@ button.main{background:var(--accent);color:var(--on)}
 .note{font-size:.9rem;opacity:.78;margin:8px 0}
 #friendnote{font-size:.9rem;font-weight:700}
 #board,#preview{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1/1;min-width:0;min-height:0;border:6px solid #17213a;border-radius:6px;overflow:hidden;container-type:inline-size}
-#preview{width:min(100%,320px);margin:8px 0}
+#preview{width:min(100%,320px);margin:8px 0;position:relative}
+#board.bgpix,#preview.bgpix{background:#17213a}
+#board.bgpix .sq,#preview.bgpix .sq{background:#17213a52}
+#board.bgpix .sq.go::after{background:#ffffffcc}
+#board.bgpix .sq.go.take::after{background:none}
 .sq{width:100%;height:100%;min-width:0;min-height:0;border:0;border-radius:0;padding:0;position:relative;display:grid;place-items:center;font:9.5cqw/1 "Segoe UI Symbol","Noto Sans Symbols 2",serif;background:var(--lt,#dfe6ee);overflow:hidden}
 .sq.dark{background:var(--dk,#7088ad)}
+#board.bgpix .sq.dark,#preview.bgpix .sq.dark{background:#17213a8c}
 .coord{position:absolute;font:700 2.3cqw/1 "Avenir Next",Avenir,"Trebuchet MS",sans-serif;pointer-events:none}
 .coord.rank{top:4%;left:6%}
 .coord.file{bottom:4%;right:6%}
@@ -99,6 +104,9 @@ button.main{background:var(--accent);color:var(--on)}
 .sample img{width:22px;height:22px;display:block}
 .colorfield{display:flex;align-items:center;gap:8px;font-weight:700}
 .row .colorfield input{width:54px;height:40px;padding:2px;flex:none;min-width:0}
+#bgpickrow input[type=file]{flex:1 1 12em;padding:6px;border-width:1px}
+.bgswatch{display:block;width:26px;height:26px;border-radius:4px;overflow:hidden;border:2px solid #17213a;flex:none;background:#35405c}
+.bgswatch img{width:100%;height:100%;object-fit:cover;display:block}
 #coachpick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0 4px}
 .coach{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border:2px solid var(--accent);border-radius:8px;background:var(--panel);color:var(--ink);width:100%}
 .coach[aria-pressed="true"]{background:var(--accent);color:var(--on)}
@@ -246,6 +254,13 @@ body.playing main{width:min(100%,1080px)}
     <label class="colorfield">Light squares <input type="color" id="customlt" value="#f0d9b5"></label>
     <label class="colorfield">Dark squares <input type="color" id="customdk" value="#b58863"></label>
   </div>
+  <p class="settingname">Background image</p>
+  <div class="choices" id="bgpick"></div>
+  <div class="row" id="bgpickrow" hidden>
+    <label>Choose a picture <input type="file" id="bgfile" accept="image/*"></label>
+    <button id="bgclear">Remove picture</button>
+  </div>
+  <p class="note">The picture is fitted over the board. A square (1:1) picture fills it; any other shape is sized to fit.</p>
   <p class="settingname">Piece design</p>
   <div class="choices" id="piecepick"></div>
   <p class="settingname">Preview</p>
@@ -367,6 +382,10 @@ function inkFor(hex) {
   const lum = 0.2126 * chan((n >> 16) & 255) + 0.7152 * chan((n >> 8) & 255) + 0.0722 * chan(n & 255);
   return lum > 0.35 ? "#20242e" : "#ffffff";
 }
+const BG_RE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/;
+function validBg(value) {
+  return typeof value === "string" && value.length <= 2500000 && (BG_RE.test(value) || /^data:image\/svg\+xml(;charset=utf-8)?,/i.test(value));
+}
 function loadLook() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("jc-look") || "{}") || {}; } catch {}
@@ -375,7 +394,8 @@ function loadLook() {
   return {
     board: saved.board === "custom" && custom ? "custom" : THEMES[saved.board] ? saved.board : "blue",
     pieces: PIECE_DESIGNS[saved.pieces] ? saved.pieces : "default",
-    custom
+    custom,
+    bg: validBg(saved.bg) ? saved.bg : null
   };
 }
 function saveLook() {
@@ -858,6 +878,7 @@ function openSettings() {
   $("settings").hidden = false;
   window.scrollTo(0, 0);
   renderSettings();
+  markChoices();
 }
 function markChoices() {
   for (const [box, val] of [[$("themepick"), look.board], [$("piecepick"), look.pieces]]) {
@@ -871,6 +892,8 @@ function markChoices() {
     }
   }
   $("custompick").hidden = look.board !== "custom";
+  for (const b of $("bgpick").children) b.setAttribute("aria-pressed", (b.dataset.key === "image") === !!look.bg ? "true" : "false");
+  $("bgclear").hidden = !look.bg;
 }
 function lookChanged() {
   saveLook();
@@ -911,6 +934,26 @@ function renderSettings() {
     $("customlt").value = look.custom.lt;
     $("customdk").value = look.custom.dk;
   }
+  $("bgpick").replaceChildren(...[["plain", "No picture", false], ["image", "Custom background", true]].map(([key, name, has]) => {
+    const b = document.createElement("button"), sw = document.createElement("span");
+    b.className = "choice";
+    b.dataset.key = key;
+    b.setAttribute("aria-pressed", (has === !!look.bg) ? "true" : "false");
+    sw.className = "bgswatch";
+    if (has && look.bg) {
+      const im = document.createElement("img"); im.alt = ""; im.src = look.bg; sw.append(im);
+    }
+    b.append(sw, name);
+    b.onclick = () => {
+      if (key === "plain") {
+        if (look.bg) { look.bg = null; lookChanged(); }
+      } else if (!look.bg) {
+        $("bgfile").click();
+      }
+    };
+    return b;
+  }));
+  $("bgclear").hidden = !look.bg;
   $("piecepick").replaceChildren(...Object.entries(PIECE_DESIGNS).map(([key, name]) => {
     const b = document.createElement("button"), sample = document.createElement("span");
     b.className = "choice";
@@ -1206,6 +1249,11 @@ function paintBoard(el) {
   el.style.setProperty("--dk", t.dk);
   el.style.setProperty("--lti", t.lti);
   el.style.setProperty("--dki", t.dki);
+  // A custom background picture is fitted over the board, centred and scaled to stay
+  // 1:1, so any picture shape works and the squares show over it as a see-through layer.
+  el.classList.toggle("bgpix", !!look.bg);
+  el.style.background = look.bg
+    ? '#17213a center / contain no-repeat url("' + look.bg + '")' : "";
 }
 function modKey(x, y) { return x + "," + y; }
 function modCoordText(x, y) {
@@ -1442,6 +1490,50 @@ function setCustomColour(which, value) {
 }
 $("customlt").oninput = () => setCustomColour("lt", $("customlt").value);
 $("customdk").oninput = () => setCustomColour("dk", $("customdk").value);
+$("bgfile").onchange = () => attempt(async () => {
+  const input = $("bgfile");
+  const f = input.files && input.files[0];
+  if (!f) return;
+  $("error").textContent = "";
+  if (!/^image\//.test(f.type)) { input.value = ""; throw new Error("Choose an image file for the background."); }
+  let data;
+  if (f.type === "image/svg+xml") {
+    if (f.size > 400000) throw new Error("That SVG picture is too big. Use one under about 400 KB.");
+    data = await new Promise((resolve, reject) => {
+      const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error("Could not read that picture."));
+      r.readAsDataURL(f);
+    });
+  } else {
+    data = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          // Size the picture to a square (1:1) canvas at most 512 pixels wide, fitted
+          // inside the square with its shape kept, so it always fits the board.
+          const size = 512, canvas = document.createElement("canvas");
+          canvas.width = size; canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          const scale = Math.min(size / img.width, size / img.height);
+          const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+          ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+          resolve(canvas.toDataURL("image/png"));
+        };
+        img.onerror = () => reject(new Error("Could not read that picture."));
+        img.src = r.result;
+      };
+      r.onerror = () => reject(new Error("Could not read that picture."));
+      r.readAsDataURL(f);
+    });
+  }
+  if (!validBg(String(data))) throw new Error("That picture is too big. Use a smaller picture.");
+  try { localStorage.setItem("jc-bg-test", data); localStorage.removeItem("jc-bg-test"); }
+  catch (e) { throw new Error("This browser cannot store that picture. Try a JPG or a smaller picture."); }
+  look.bg = String(data);
+  $("bgfile").value = "";
+  lookChanged();
+});
+$("bgclear").onclick = () => { look.bg = null; lookChanged(); };
 $("backsettings").onclick = () => {
   $("settings").hidden = true; $("leaders").hidden = false; $("lobby").hidden = false;
   $("error").textContent = "";
