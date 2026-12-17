@@ -32,7 +32,7 @@ Do not make a second copy of the server for a second link. Each copy saves the w
 
 `server.py` sends `Access-Control-Allow-Origin: *` and answers the `OPTIONS` check, so a page on another domain can call it. Login uses a token in the request, not a cookie, so open access is safe. To allow only your own links, replace `*` in `server.py` with the Vercel link.
 
-A page opened from a local server (`http://localhost:8000` or `127.0.0.1`) calls the server that served it, so local play with `python server.py` still works. A page opened as a file on your computer (`file://.../index.html`, for example by a double-click) has no server of its own, so it calls the Render server too. It needs internet access, and accounts there are the same as on the hosted links.
+A page opened from a local server (`http://localhost:8000` or `127.0.0.1`) calls the server that served it, so local play with `python server.py` still works. A page opened as a file on your computer (`file://.../index.html`, for example by a double-click) has no server of its own, so it calls the Render server too. It needs internet access, and accounts there are the same as on the hosted links. `builder.html` follows the same rule.
 
 ## Accounts, elo and the leaderboard
 
@@ -65,6 +65,8 @@ A friend challenge carries the mode that the sender picks on the Friends page. E
 ## Custom game modes (Mod builder)
 
 Press **Mod builder** in the menu to open `builder.html`. Log in to save modes.
+
+`builder.html` works like `index.html` without a local server. Put it in the same folder as `index.html` and open it as a file (double-click, `file://...`) or from any static host. It calls the Render server for login, saved modes and the mod list, so it needs internet access. The **Mod builder** button on the main page opens `builder.html` beside it, and the **Back to Jackson Chess** link returns to `index.html`.
 
 - **Pieces:** add a piece, give it a name, letter, value and picture. Upload a picture, or leave it empty and the game generates one from the piece letter for White and Black. Set **Royal** for the king of each side, **Can move** off for a wall, and **Mirror moves for Black** to turn the piece for the other side.
 - **Movement:** use the 15x15 grid around the piece. Click a cell with **Leap** to jump to that offset, use **Slide** for a direction that repeats, and **Erase** to remove. Set a slide range, **Jump over pieces**, or **Jump to any empty square** (the Jackson jump). **Attacks** can be the same as moves, separate attack squares (like a pawn that moves straight and captures diagonally), or none. Presets fill common chess pieces, the Jackson piece and a wall.
