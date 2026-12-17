@@ -12,12 +12,15 @@ from urllib.parse import parse_qs, unquote, urlparse
 import accounts
 import ai
 import coaches
+import mods
 import rules
 import store
 
 PORT = int(os.environ.get("PORT", "8000"))
 HOST = "0.0.0.0"
 PAGE = Path(__file__).with_name("index.html")
+PAGE_BUILDER = Path(__file__).with_name("builder.html")
+MAX_BODY = 4_000_000  # saves a custom mode with images and sounds
 games = {}
 lock = threading.Lock()
 
@@ -28,11 +31,16 @@ EMOTE_GAP = 0.4      # seconds between two emotes from the same seat
 
 class Game:
     def __init__(self, level=None, variant="jackson", coach=None, adaptive=True, tone="balanced",
-                 player_elo=350):
+                 player_elo=350, mod=None):
         self.level = level
         self.coach = coach
         self.variant = variant
-        self.pos = rules.Position(rules.start_board(variant))
+        self.mod = mod or None
+        self.mod_id = self.mod["id"] if self.mod else None
+        if self.mod:
+            self.pos = mods.ModPosition(self.mod, mods.start_pieces(self.mod))
+        else:
+            self.pos = rules.Position(rules.start_board(variant))
         self.history = [self.pos.key()]
         self.boards = ["".join(self.pos.board)]
         self.lasts = [None]
@@ -42,6 +50,7 @@ class Game:
         self.rated = None
         self.over = None
         self.last = None
+        self.last_event = None
         self.engine = None
         self.challenge = None
         self.rematch = None
@@ -76,13 +85,29 @@ class Game:
         return token
 
     def apply(self, move):
-        self.pos = self.pos.make(move)
-        self.history.append(self.pos.key())
-        self.boards.append("".join(self.pos.board))
-        self.lasts.append([move[0], move[1]])
-        self.states.append(self.pos)
-        self.last = [move[0], move[1]]
-        self.over = rules.result(self.pos, self.history)
+        if self.mod_id:
+            captured = bool(move.get("cap"))
+            self.pos = self.pos.make(move)
+            self.history.append(self.pos.key())
+            self.boards.append("".join(self.pos.board))
+            self.lasts.append([move["from"], move["to"]])
+            self.states.append(self.pos)
+            self.last = [move["from"], move["to"]]
+            self.over = rules.result(self.pos, self.history)
+            if self.over:
+                self.last_event = "checkmate" if self.over.startswith("Checkmate") else "end"
+            elif self.pos.in_check():
+                self.last_event = "check"
+            else:
+                self.last_event = "capture" if captured else "move"
+        else:
+            self.pos = self.pos.make(move)
+            self.history.append(self.pos.key())
+            self.boards.append("".join(self.pos.board))
+            self.lasts.append([move[0], move[1]])
+            self.states.append(self.pos)
+            self.last = [move[0], move[1]]
+            self.over = rules.result(self.pos, self.history)
         self.rate()
         self.touched = time.time()
 
@@ -210,6 +235,12 @@ class Game:
 
     def rate(self):
         """Rate an online game between two logged-in players. Bots are not rated."""
+        if self.mod_id:
+            # Custom modes never change elo, but their challenge card still goes away.
+            if self.over and self.challenge:
+                accounts.challenge_drop(self.challenge)
+                self.challenge = None
+            return
         if self.rated is not None or self.level is not None or self.coach is not None or not self.over:
             return
         score = outcome(self.over)
@@ -232,7 +263,11 @@ class Game:
         rival = self.users.get(other) if other else None
         view = {"board": "".join(self.pos.board), "you": colour, "turn": turn,
                 "ready": ready, "over": self.over, "last": self.last,
-                "variant": self.variant, "mode": rules.VARIANTS[self.variant],
+                "variant": self.variant,
+                "mode": self.mod["name"] if self.mod_id else rules.VARIANTS[self.variant],
+                "mod_id": self.mod_id, "mod_name": self.mod["name"] if self.mod_id else None,
+                "pieces": self.pos.pieces_view() if self.mod_id else None,
+                "event": self.last_event,
                 "check": self.pos.in_check(), "engine": self.engine,
                 "computer": self.level is not None or self.coach is not None,
                 "coach": self.coach, "emotes": list(self.emotes),
@@ -331,10 +366,17 @@ def new_code():
 
 
 def start_challenge(cid, first, second, variant="jackson"):
-    """Open the rated game an accepted challenge asked for."""
+    """Open the game an accepted challenge asked for."""
+    mod = None
+    if variant.startswith("mod:"):
+        mod = mods.get(variant[4:])
+        if not mod:
+            raise ValueError("That custom game mode no longer exists.")
+    elif variant not in rules.VARIANTS:
+        raise ValueError("Unknown game mode")
     with lock:
         code = new_code()
-        games[code] = game = Game(None, variant)
+        games[code] = game = Game(None, variant, mod=mod)
         game.challenge = cid
         seats = {first["key"]: game.seat("w", first["name"]),
                  second["key"]: game.seat("b", second["name"])}
@@ -364,9 +406,28 @@ def handle(action, data):
         return accounts.friend_cancel(data.get("auth"), data.get("name"))
     if action == "friend-remove":
         return accounts.friend_remove(data.get("auth"), data.get("name"))
+    if action == "mods":
+        return mods.listing(data.get("auth"))
+    if action == "mod":
+        found = mods.get(data.get("id"))
+        if not found:
+            raise ValueError("No custom mode with that id")
+        return {"mod": found}
+    if action == "mod-save":
+        return mods.save_mod(data.get("auth"), data.get("mod"))
+    if action == "mod-delete":
+        return mods.delete_mod(data.get("auth"), data.get("id"))
+    if action == "mod-pin":
+        mid = str(data.get("id") or "")
+        if not mods.exists(mid):
+            raise ValueError("No custom mode with that id")
+        return accounts.mod_pin(data.get("auth"), mid, bool(data.get("pin", True)))
     if action == "challenge":
         variant = data.get("variant") or "jackson"
-        if variant not in rules.VARIANTS:
+        if variant.startswith("mod:"):
+            if not mods.exists(variant[4:]):
+                raise ValueError("Unknown game mode")
+        elif variant not in rules.VARIANTS:
             raise ValueError("Unknown game mode")
         return accounts.challenge_new(data.get("auth"), data.get("name"), variant)
     if action == "challenges":
@@ -374,6 +435,12 @@ def handle(action, data):
     if action == "challenge-answer":
         auth, cid = data.get("auth"), str(data.get("id") or "")
         if data.get("accept"):
+            card = next((c for c in accounts.challenges_of(auth)["incoming"]
+                         if str(c.get("id")) == cid), None)
+            variant = str(card.get("variant", "")) if card else ""
+            if variant.startswith("mod:") and not mods.exists(variant[4:]):
+                accounts.challenge_cancel(auth, cid)
+                raise ValueError("That custom game mode no longer exists.")
             open_game = accounts.challenge_answer(auth, cid, True)
             return start_challenge(cid, {"key": open_game["from_key"], "name": open_game["from"]},
                                    {"key": open_game["to_key"], "name": open_game["to"]},
@@ -422,8 +489,15 @@ def handle(action, data):
             if coach is not None and (coach not in coaches.ORDER or level is not None):
                 raise ValueError("Unknown coach")
             variant = data.get("variant") or "jackson"
-            if variant not in rules.VARIANTS:
+            mod = None
+            if variant.startswith("mod:"):
+                mod = mods.get(variant[4:])
+                if not mod:
+                    raise ValueError("Unknown game mode")
+            elif variant not in rules.VARIANTS:
                 raise ValueError("Unknown game mode")
+            if mod and (coach or level is not None):
+                raise ValueError("Coach games work with Jackson chess or Standard chess only.")
             tone = data.get("tone") or "balanced"
             if tone not in coaches.TONE_NAMES:
                 raise ValueError("Unknown tone")
@@ -435,7 +509,7 @@ def handle(action, data):
             player_elo = accounts.elo_of(user) if user else 350
             code = new_code()
             games[code] = game = Game(level, variant, coach, adaptive=adaptive, tone=tone,
-                                      player_elo=player_elo)
+                                      player_elo=player_elo, mod=mod)
             if coach:
                 game.say("coach", coaches.greeting(game.coach))
                 threading.Thread(target=nudge_turn, args=(game,), daemon=True).start()
@@ -458,6 +532,8 @@ def handle(action, data):
             return game.view(token)
         if action == "resign" and not game.over:
             game.over = ("White" if game.players[token] == "b" else "Black") + " wins by resignation."
+            if game.mod_id:
+                game.last_event = "end"
             game.rate()
             if game.coach:
                 game.finish_coach()
@@ -484,12 +560,15 @@ def handle(action, data):
                     raise ValueError("That rematch is already yours")
                 return {"code": game.rematch, "token": other.seat("b", user)}
             code = new_code()
-            games[code] = fresh = Game(None, game.variant)
+            games[code] = fresh = Game(None, game.variant, mod=game.mod)
             game.rematch = code
             return {"code": code, "token": fresh.seat("w", user)}
         if action == "move":
             wanted = data.get("move")
-            move = next((m for m in game.view(token)["moves"] if list(m) == wanted), None)
+            if game.mod_id:
+                move = next((m for m in game.view(token)["moves"] if m == wanted), None)
+            else:
+                move = next((m for m in game.view(token)["moves"] if list(m) == wanted), None)
             if not move:
                 raise ValueError("That move is not allowed")
             colour = game.players[token]
@@ -597,11 +676,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
-        if url.path == "/":
+        if url.path in ("/", "/index.html"):
             try:
                 self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             except OSError:
                 self._reply(500, b"index.html is missing", "text/plain; charset=utf-8")
+        elif url.path in ("/builder", "/builder.html"):
+            try:
+                self._reply(200, PAGE_BUILDER.read_bytes(), "text/html; charset=utf-8")
+            except OSError:
+                self._reply(404, b'{"error":"builder.html is missing"}')
+        elif url.path == "/favicon.ico":
+            self._reply(204, b"", "image/x-icon")
         elif url.path in ("/api/state", "/api/me", "/api/leaderboard"):
             self._api(url.path.removeprefix("/api/"),
                       {k: v[0] for k, v in parse_qs(url.query).items()})
@@ -623,7 +709,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 <= size <= 8192:
+            if not 0 <= size <= MAX_BODY:
                 raise ValueError
             data = json.loads(self.rfile.read(size) or b"{}")
             if not isinstance(data, dict):

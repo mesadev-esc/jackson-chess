@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mod builder · Jackson Chess</title>
+<style>
+:root{color-scheme:light;--bg:#e7ecf3;--ink:#17213a;--panel:#fff;--accent:#3346a8;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#131a2c;--ink:#e8ecf7;--panel:#212b45;--accent:#f2b632;--on:#17213a}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Trebuchet MS",sans-serif}
+main{width:min(100%,920px);margin:auto;padding:16px 16px 48px}
+h1{font:900 2.1rem/1 Futura,"Century Gothic",sans-serif;margin:8px 0 12px}
+h2{font:700 1.05rem/1.3 Futura,"Century Gothic",sans-serif;margin:24px 0 8px;letter-spacing:.06em;text-transform:uppercase}
+button,input,select{font:inherit;border-radius:8px;border:2px solid var(--accent);padding:8px 12px;background:var(--panel);color:var(--ink);max-width:100%}
+button{cursor:pointer}
+button.main{background:var(--accent);color:var(--on)}
+button[aria-pressed="true"]{background:var(--accent);color:var(--on)}
+button[disabled]{opacity:.55;cursor:default}
+a{color:var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.row>label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.row input[type=file]{padding:4px;border-width:1px;max-width:220px}
+.note{font-size:.9rem;opacity:.82;margin:6px 0}
+#error{color:#c01340;font-weight:700;min-height:1.3em;margin:6px 0}
+.panel{background:var(--panel);border:2px solid var(--accent);border-radius:10px;padding:12px;margin:10px 0}
+#pieces{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.piececard{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--panel);border-radius:10px;padding:8px;border:2px solid transparent}
+.piececard.editing{border-color:#e0527a}
+.piececard .ptext{flex:1 1 7em;font-size:.9rem;line-height:1.25}
+.piececard .ptext b{display:block;font-size:1rem}
+.pieceimgs{display:flex;gap:3px;flex:none}
+.pieceimgs img{width:38px;height:38px;display:block;object-fit:contain}
+.piececard button{padding:4px 8px;font-size:.8rem;border-radius:6px}
+.pgrid{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));width:min(100%,460px);aspect-ratio:1/1;border:2px solid var(--accent);border-radius:6px;overflow:hidden;user-select:none;margin:8px 0}
+.pcell{padding:0;border:0;border-radius:0;background:#dfe6ee;min-width:0;min-height:0;display:grid;place-items:center;position:relative;max-width:none}
+.pcell.dark{background:#7088ad}
+.pcell.leap{background:#f2b632;box-shadow:inset 0 0 0 2px #17213a}
+.pcell.slide{background:#6f83cf}
+.pcell.both{background:#e0527a}
+.pcell.piece{background:transparent}
+.pcell.piece img{width:100%;height:100%;object-fit:contain;display:block}
+.startboard{position:relative;width:min(100%,480px);aspect-ratio:1/1;border:6px solid #17213a;border-radius:6px;overflow:hidden;background:conic-gradient(#dfe6ee 25%,#7088ad 0 50%,#dfe6ee 0 75%,#7088ad 0) 0 0/25% 25%;user-select:none;margin:10px 0}
+#startnodes{position:absolute;inset:0}
+.snode{position:absolute;width:8%;height:8%;transform:translate(-50%,-50%);border:0;border-radius:50%;padding:0;background:transparent;z-index:1;max-width:none;display:grid;place-items:center}
+.snode::after{content:"";width:26%;height:26%;border-radius:50%;background:#17213a55;pointer-events:none;display:block}
+.snode.dark::after{background:#ffffff66}
+.spieceimg{position:absolute;width:11%;height:11%;transform:translate(-50%,-50%);object-fit:contain;display:block;pointer-events:none;z-index:2}
+.soundrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:7px 0;border-bottom:1px solid #8884}
+.soundrow b{min-width:5.8em}
+.soundrow select{padding:5px 8px}
+.soundrow input[type=file]{max-width:200px;padding:3px;border-width:1px}
+.soundrow button{padding:5px 9px;font-size:.82rem}
+.soundstate{font-size:.82rem;opacity:.8;min-width:6em}
+.preview{display:flex;gap:8px;align-items:center}
+.preview img{width:52px;height:52px;object-fit:contain;display:block;background:var(--bg);border-radius:8px}
+@media(max-width:520px){main{padding:10px}h1{font-size:1.8rem}.pgrid{width:100%}}
+</style>
+</head>
+<body>
+<main>
+<h1>Mod builder</h1>
+<p class="note"><a href="index.html">Back to Jackson Chess</a> · Make a custom game mode, pin it to the mode drop-down, then host or challenge a friend with it.</p>
+<section id="authbox" class="panel">
+  <p id="whobox" class="note">Checking login…</p>
+  <div class="row" id="loginrow">
+    <input id="buser" maxlength="16" autocomplete="username" placeholder="Username" aria-label="Username">
+    <input id="bpass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+    <button id="blogin" class="main">Log in</button>
+    <span class="note">Need an account? <a href="index.html">Sign up on the main page.</a></span>
+  </div>
+</section>
+<p id="error" role="alert"></p>
+
+<section>
+  <div class="row">
+    <button id="newmod" class="main">New mode</button>
+    <label>Load saved mode <select id="modpick" aria-label="Saved custom modes"></select></label>
+    <button id="delmod" hidden>Delete saved mode</button>
+  </div>
+  <div class="row">
+    <label>Mode name <input id="modname" maxlength="40" placeholder="Dragon chess"></label>
+    <label>Short note <input id="modabout" maxlength="240" placeholder="How this mode works"></label>
+  </div>
+  <label class="row"><input type="checkbox" id="pinmod" checked> Add this mode to the game-mode drop-down for quick access</label>
+  <div class="row"><button id="save" class="main">Save mode</button><span id="savestatus" class="note" role="status"></span></div>
+</section>
+
+<section>
+  <h2>Pieces</h2>
+  <p class="note">Give each piece a letter, a name, an optional picture and its own movement. If you do not upload a picture, the game makes one for you. A piece can also be a wall that never moves.</p>
+  <div id="pieces"></div>
+  <div class="row"><button id="addpiece">Add a piece</button></div>
+
+  <div id="pieceeditor" class="panel" hidden>
+    <h2 id="editorhead">Edit piece</h2>
+    <div class="row">
+      <label>Name <input id="pname" maxlength="24" placeholder="Dragon"></label>
+      <label>Letter <input id="pletter" maxlength="1" pattern="[a-zA-Z]" style="width:4.5em;text-transform:lowercase" aria-label="Piece letter"></label>
+      <label>Value <input id="pvalue" type="number" min="0" max="100000" step="50" value="300" style="width:7em"></label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="proyal"> Royal (the king of this side)</label>
+      <label><input type="checkbox" id="pmobile" checked> Can move</label>
+      <label><input type="checkbox" id="pmirror" checked> Mirror moves for Black</label>
+    </div>
+    <div class="row">
+      <label>Piece picture <input type="file" id="pimage" accept="image/*"></label>
+      <button id="pimageclear" type="button">Use generated picture</button>
+    </div>
+    <div class="row">
+      <span class="preview"><img id="pwhiteprev" alt="White piece picture"><img id="pblackprev" alt="Black piece picture"></span>
+      <span class="note" id="pimgnote"></span>
+    </div>
+    <div class="row">
+      <label>Attacks <select id="pattackmode">
+        <option value="same">Attack and capture where it moves</option>
+        <option value="custom">Use separate attack squares</option>
+        <option value="none">Never attacks or captures</option>
+      </select></label>
+      <label id="attacktabs">Editing <select id="pedittarget">
+        <option value="moves">Move squares</option>
+        <option value="attacks">Attack squares</option>
+      </select></label>
+    </div>
+    <div class="row">
+      <label>Click tool <select id="ptool">
+        <option value="leap">Leap to a cell</option>
+        <option value="slide">Slide in a direction</option>
+        <option value="erase">Erase a cell</option>
+      </select></label>
+      <label>Slide range <input id="prange" type="number" min="0" max="14" value="0" title="0 means any distance" style="width:5.2em"></label>
+      <label><input type="checkbox" id="pjump" checked> Jump over pieces</label>
+      <label><input type="checkbox" id="pany"> Jump to any empty square</label>
+    </div>
+    <div class="row">
+      <label>Preset <select id="ppreset">
+        <option value="">Pick a preset…</option>
+        <option value="king">King (one step any way)</option>
+        <option value="knight">Knight (L leaps)</option>
+        <option value="rook">Rook (slides straight)</option>
+        <option value="bishop">Bishop (slides diagonally)</option>
+        <option value="queen">Queen (slides any way)</option>
+        <option value="pawn">Pawn (forward, captures diagonally)</option>
+        <option value="jackson">Jackson (queen + any empty square)</option>
+        <option value="wall">Wall (never moves)</option>
+      </select></label>
+      <button id="papply" class="main" type="button">Apply piece</button>
+      <button id="pcancel" type="button">Cancel</button>
+    </div>
+    <p class="note" id="pgridhelp">The centre cell is your piece. A normal square centre is 2 cells from the centre. Cells 1 step away are points between squares. Use these cells to add moves or attacks.</p>
+    <div id="pgrid" class="pgrid" role="grid" aria-label="Piece movement grid"></div>
+    <p class="note" id="psummary"></p>
+  </div>
+</section>
+
+<section>
+  <h2>Starting board</h2>
+  <p class="note">Pick a colour and a piece, then click any dot. Dots are square centres and the points between squares. A piece placed on a dot starts there.</p>
+  <div class="row">
+    <label>Colour <select id="startcolour"><option value="w">White</option><option value="b">Black</option></select></label>
+    <label>Piece <select id="startpiece"></select></label>
+    <button id="erasepiece" type="button" aria-pressed="false">Erase tool</button>
+    <button id="stdstart" type="button">Standard start</button>
+    <button id="jackstart" type="button">Jackson start</button>
+    <button id="clearstart" type="button">Clear board</button>
+  </div>
+  <div id="startboard" class="startboard" aria-label="Starting board"><div id="startnodes"></div></div>
+  <p class="note" id="startnote"></p>
+</section>
+
+<section>
+  <h2>Sound effects</h2>
+  <p class="note">Every game with this mode uses these sounds. Upload a short clip, or pick a generated tone. Uploaded files are kept inside the mode.</p>
+  <div id="sounds"></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const SERVER = ["localhost", "127.0.0.1", "0.0.0.0"].includes(location.hostname)
+  ? "" : "https://jackson-chess.onrender.com";
+const TONES = ["click", "pop", "thud", "chime", "buzz", "trill"];
+const SOUND_LABELS = {select:"Select piece", move:"Move", capture:"Capture", check:"Check", checkmate:"Checkmate", end:"Game end", emote:"Emote"};
+const DEFAULT_SOUNDS = {
+  select:{audio:null, tone:"click"}, move:{audio:null, tone:"pop"},
+  capture:{audio:null, tone:"thud"}, check:{audio:null, tone:"chime"},
+  checkmate:{audio:null, tone:"trill"}, end:{audio:null, tone:"chime"},
+  emote:{audio:null, tone:"pop"}
+};
+const ORTH = [[1,0],[-1,0],[0,1],[0,-1]];
+const DIAG = [[1,1],[1,-1],[-1,1],[-1,-1]];
+const ALL8 = ORTH.concat(DIAG);
+const KNIGHT = [[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]];
+const RING = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+const PRESET_PIECES = {
+  p:{letter:"p", name:"Pawn", value:100, royal:false, mobile:true, mirror:true,
+     moves:{leaps:[[0,-2]], slides:[], any:false, range:0, jump:true},
+     attacksMode:"custom", attacks:{leaps:[[-2,-2],[2,-2]], slides:[], any:false, range:0, jump:true}},
+  n:{letter:"n", name:"Knight", value:320, royal:false, mobile:true, mirror:true,
+     moves:{leaps:KNIGHT.slice(), slides:[], any:false, range:0, jump:true}, attacksMode:"same", attacks:{leaps:[], slides:[], any:false, range:0, jump:true}},
+  b:{letter:"b", name:"Bishop", value:330, royal:false, mobile:true, mirror:true,
+     moves:{leaps:[], slides:DIAG.slice(), any:false, range:0, jump:false}, attacksMode:"same", attacks:{leaps:[], slides:[], any:false, range:0, jump:false}},
+  r:{letter:"r", name:"Rook", value:500, royal:false, mobile:true, mirror:true,
+     moves:{leaps:[], slides:ORTH.slice(), any:false, range:0, jump:false}, attacksMode:"same", attacks:{leaps:[], slides:[], any:false, range:0, jump:false}},
+  q:{letter:"q", name:"Queen", value:900, royal:false, mobile:true, mirror:true,
+     moves:{leaps:[], slides:ALL8.slice(), any:false, range:0, jump:false}, attacksMode:"same", attacks:{leaps:[], slides:[], any:false, range:0, jump:false}},
+  k:{letter:"k", name:"King", value:0, royal:true, mobile:true, mirror:true,
+     moves:{leaps:RING.slice(), slides:[], any:false, range:0, jump:true}, attacksMode:"same", attacks:{leaps:[], slides:[], any:false, range:0, jump:true}},
+  j:{letter:"j", name:"Jackson", value:1100, royal:false, mobile:true, mirror:true,
+     moves:{leaps:[], slides:ALL8.slice(), any:true, range:0, jump:false},
+     attacksMode:"custom", attacks:{leaps:[], slides:ALL8.slice(), any:false, range:0, jump:false}}
+};
+const PRESET_RULES = {
+  king:{leaps:RING.slice(), slides:[], any:false, range:0, jump:true},
+  knight:{leaps:KNIGHT.slice(), slides:[], any:false, range:0, jump:true},
+  rook:{leaps:[], slides:ORTH.slice(), any:false, range:0, jump:false},
+  bishop:{leaps:[], slides:DIAG.slice(), any:false, range:0, jump:false},
+  queen:{leaps:[], slides:ALL8.slice(), any:false, range:0, jump:false},
+  jackson:{leaps:[], slides:ALL8.slice(), any:true, range:0, jump:false},
+  wall:{leaps:[], slides:[], any:false, range:0, jump:false}
+};
+let auth = localStorage.getItem("jc-auth") || "";
+let account = null;
+let modsList = [];
+let draft = null;
+let edit = null, editTarget = "moves";
+let eraseTool = false;
+let audioCtx = null;
+
+function api(action, data) {
+  return fetch(SERVER + "/api/" + action, {
+    method: "POST",
+    headers: {"Content-Type": "text/plain;charset=UTF-8", "Accept": "application/json"},
+    body: JSON.stringify(data || {})
+  }).then(async res => {
+    let json;
+    try { json = await res.json(); } catch { throw new Error("The server returned an invalid response (" + res.status + ")."); }
+    if (!res.ok) throw new Error(json.error || "Server error: " + res.status);
+    return json;
+  }).catch(e => {
+    if (e instanceof TypeError) throw new Error("Can't reach the Jackson Chess server. Check your connection.");
+    throw e;
+  });
+}
+async function run(fn) {
+  try { $("error").textContent = ""; await fn(); }
+  catch (e) { $("error").textContent = e.message; }
+}
+function note(text) { const p = document.createElement("p"); p.className = "note"; p.textContent = text; return p; }
+function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+function genImage(letter, black) {
+  const fill = black ? "#182033" : "#f7f9ff", edge = black ? "#f2b632" : "#17213a", ink = edge;
+  const label = String(letter || "?").toUpperCase();
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+    '<circle cx="50" cy="50" r="42" fill="' + fill + '" stroke="' + edge + '" stroke-width="7"/>' +
+    '<text x="50" y="68" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="52" font-weight="900" fill="' + ink + '">' + label + '</text></svg>';
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+function fromRules(rules) {
+  const grid = {leaps:[], slides:[], any:false, range:0, jump:true};
+  if (!Array.isArray(rules)) return grid;
+  for (const rule of rules) {
+    if (!rule || !rule.kind) continue;
+    if (rule.kind === "any_empty") grid.any = true;
+    if (rule.kind === "leap") {
+      grid.jump = rule.jump !== false;
+      for (const off of rule.offsets || []) grid.leaps.push([Number(off[0]), Number(off[1])]);
+    }
+    if (rule.kind === "slide") {
+      grid.jump = !!rule.jump;
+      grid.range = Number(rule.range) || 0;
+      for (const d of rule.dirs || []) grid.slides.push([Number(d[0]), Number(d[1])]);
+    }
+  }
+  return grid;
+}
+function toRules(grid) {
+  if (!grid) return [];
+  const out = [];
+  if (grid.leaps.length) out.push({kind:"leap", offsets:grid.leaps.map(x => x.slice()), jump:!!grid.jump});
+  if (grid.slides.length) out.push({kind:"slide", dirs:grid.slides.map(x => x.slice()), range:Number(grid.range) || 0, jump:!!grid.jump});
+  if (grid.any) out.push({kind:"any_empty"});
+  return out;
+}
+function pieceFromDef(cfg) {
+  const attacksCustom = Array.isArray(cfg.attacks);
+  return {
+    letter: cfg.letter, name: cfg.name || "", value: Number(cfg.value) || 0,
+    royal: !!cfg.royal, mobile: cfg.mobile !== false, mirror: cfg.mirror !== false,
+    image: cfg.custom_image ? cfg.image_white : null,
+    custom_image: !!cfg.custom_image,
+    moves: fromRules(cfg.moves),
+    attacksMode: attacksCustom ? "custom" : (cfg.attacks === "same" ? "same" : "none"),
+    attacks: attacksCustom ? fromRules(cfg.attacks) : {leaps:[], slides:[], any:false, range:0, jump:true}
+  };
+}
+function pieceToDef(p) {
+  const white = p.image || genImage(p.letter, false), black = p.image || genImage(p.letter, true);
+  let attacks = "same";
+  if (p.attacksMode === "none") attacks = "none";
+  else if (p.attacksMode === "custom") attacks = toRules(p.attacks);
+  return {
+    letter: p.letter, name: p.name, value: Number(p.value) || 0, royal: !!p.royal,
+    mobile: !!p.mobile, mirror: !!p.mirror, moves: toRules(p.moves), attacks,
+    custom_image: !!p.image, image_white: white, image_black: black
+  };
+}
+function emptyGrid() { return {leaps:[], slides:[], any:false, range:0, jump:true}; }
+function makePresetPiece(letter) {
+  const src = PRESET_PIECES[letter];
+  if (src) {
+    return {letter, name:src.name, value:src.value, royal:src.royal, mobile:src.mobile,
+            mirror:src.mirror, image:null, moves:clone(src.moves),
+            attacksMode:src.attacksMode, attacks:clone(src.attacks)};
+  }
+  return {letter, name:letter.toUpperCase(), value:300, royal:false, mobile:true, mirror:true,
+          image:null, moves:emptyGrid(), attacksMode:"same", attacks:emptyGrid()};
+}
+function freshSounds() { return clone(DEFAULT_SOUNDS); }
+function standardStart() {
+  const rows = [];
+  const back = ["r","n","b","q","k","b","n","r"];
+  for (let i = 0; i < 8; i++) {
+    rows.push({k:back[i], c:"b", x:i * 2, y:0});
+    rows.push({k:"p", c:"b", x:i * 2, y:2});
+    rows.push({k:"p", c:"w", x:i * 2, y:12});
+    rows.push({k:back[i], c:"w", x:i * 2, y:14});
+  }
+  return rows;
+}
+function jacksonStart() {
+  const rows = [];
+  const back = ["r","j","b","q","k","b","n","r"];
+  for (let i = 0; i < 8; i++) {
+    rows.push({k:back[i], c:"b", x:i * 2, y:0});
+    rows.push({k:"p", c:"b", x:i * 2, y:2});
+    rows.push({k:"p", c:"w", x:i * 2, y:12});
+    rows.push({k:back[i], c:"w", x:i * 2, y:14});
+  }
+  return rows;
+}
+function defaultDraft() {
+  const pieces = {};
+  for (const l of ["p","n","b","r","q","k"]) pieces[l] = makePresetPiece(l);
+  return {id:null, author:"", mine:true, pinned:true, name:"My custom chess", about:"",
+          pieces, start:standardStart(), sounds:freshSounds()};
+}
+function loadDraft(mod, pinned) {
+  const pieces = {};
+  for (const [letter, cfg] of Object.entries(mod.pieces || {})) {
+    pieces[letter] = pieceFromDef(Object.assign({letter}, cfg));
+  }
+  draft = {
+    id: mod.id || null, author: mod.author || "", mine: true, pinned: !!pinned,
+    name: mod.name || "", about: mod.about || "", pieces,
+    start: (mod.start || []).map(x => ({k:x.k, c:x.c, x:x.x, y:x.y})),
+    sounds: Object.assign(freshSounds(), clone(mod.sounds || {}))
+  };
+  for (const ev of Object.keys(DEFAULT_SOUNDS)) {
+    if (!draft.sounds[ev]) draft.sounds[ev] = {audio:null, tone:null};
+    else draft.sounds[ev] = {audio:draft.sounds[ev].audio || null, tone:draft.sounds[ev].tone || null};
+  }
+  edit = null; editTarget = "moves"; eraseTool = false;
+  $("pieceeditor").hidden = true;
+  renderAll();
+}
+
+// --- login and saved modes -----------------------------------------------------------
+
+function setWho() {
+  if (account) {
+    $("whobox").textContent = "Logged in as " + account.name + ".";
+    $("loginrow").hidden = true;
+  } else {
+    $("whobox").textContent = auth ? "That login has expired. Log in again to save modes." : "Log in to save modes and add them to the game-mode drop-down.";
+    $("loginrow").hidden = false;
+  }
+}
+async function loadAccount() {
+  if (!auth) { account = null; setWho(); return; }
+  try {
+    const r = await api("me", {auth});
+    account = r.account;
+    if (!account) { auth = ""; localStorage.removeItem("jc-auth"); }
+  } catch (e) { account = null; }
+  setWho();
+}
+async function loadModList(selectId) {
+  const mine = auth;
+  let r;
+  try { r = await api("mods", mine ? {auth: mine} : {}); } catch (e) { return; }
+  if (mine !== auth) return;
+  modsList = r.mods || [];
+  const pick = $("modpick");
+  const rows = modsList.map(m => {
+    const o = document.createElement("option");
+    o.value = m.id;
+    o.textContent = m.name + " · by " + m.author + (m.pinned ? " · in drop-down" : "");
+    return o;
+  });
+  const blank = document.createElement("option");
+  blank.value = ""; blank.textContent = "New unsaved mode";
+  pick.replaceChildren(blank, ...rows);
+  const wanted = selectId !== undefined ? selectId : (draft && draft.id) || "";
+  pick.value = [...pick.options].some(o => o.value === wanted) ? wanted : "";
+  if (draft && draft.id) {
+    const row = modsList.find(m => m.id === draft.id);
+    draft.mine = !row || !!row.mine;
+    if (row) draft.pinned = !!row.pinned;
+  }
+  $("delmod").hidden = !(draft && draft.id && draft.mine);
+  $("pinmod").checked = draft ? !!draft.pinned : true;
+}
+async function loadSavedMod(id) {
+  const r = await api("mod", {id});
+  const row = modsList.find(m => m.id === id);
+  loadDraft(r.mod, row ? row.pinned : false);
+  if (row && !row.mine) {
+    draft.mine = false;
+    $("savestatus").textContent = "This mode belongs to " + r.mod.author + ". You can look at it, but only the author can save changes.";
+  } else {
+    $("savestatus").textContent = "";
+  }
+  $("delmod").hidden = !draft.mine;
+  $("pinmod").checked = !!(row && row.pinned);
+  $("modpick").value = id;
+}
+
+// --- pieces list and editor ----------------------------------------------------------
+
+function renderPieceList() {
+  const box = $("pieces");
+  const rows = Object.values(draft.pieces).map(p => {
+    const card = document.createElement("div");
+    card.className = "piececard" + (edit && edit.letter === p.letter ? " editing" : "");
+    const imgs = document.createElement("span"); imgs.className = "pieceimgs";
+    for (const src of [p.image || genImage(p.letter, false), p.image || genImage(p.letter, true)]) {
+      const img = document.createElement("img"); img.alt = ""; img.src = src; imgs.append(img);
+    }
+    const text = document.createElement("span"); text.className = "ptext";
+    const title = document.createElement("b"); title.textContent = p.name + " (" + p.letter + ")";
+    const meta = document.createElement("span");
+    meta.textContent = "value " + p.value + (p.royal ? " · royal" : "") + (p.mobile ? "" : " · cannot move") + (p.image ? " · own picture" : " · made picture");
+    text.append(title, meta);
+    const btn = document.createElement("button"); btn.type = "button"; btn.textContent = "Edit";
+    btn.onclick = () => openPieceEditor(p.letter);
+    const del = document.createElement("button"); del.type = "button"; del.textContent = "Remove";
+    del.onclick = () => run(async () => {
+      const used = draft.start.some(s => s.k === p.letter);
+      if (used && !confirm("Remove " + p.name + " and its starting pieces from the board?")) return;
+      delete draft.pieces[p.letter];
+      draft.start = draft.start.filter(s => s.k !== p.letter);
+      if (edit && edit.letter === p.letter) { edit = null; $("pieceeditor").hidden = true; }
+      renderPieceList(); renderStartPieceSelect(); renderStartBoard();
+    });
+    card.append(imgs, text, btn, del);
+    return card;
+  });
+  box.replaceChildren(...rows);
+  if (!rows.length) box.append(note("No pieces yet. Press Add a piece."));
+}
+function nextLetter() {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  for (const c of letters) if (!draft.pieces[c]) return c;
+  return "";
+}
+function openPieceEditor(letter) {
+  const existing = letter ? draft.pieces[letter] : null;
+  if (existing) {
+    edit = pieceFromDef(Object.assign({letter}, existing));
+    edit.existing = true;
+    $("editorhead").textContent = "Edit " + existing.name;
+    $("pletter").disabled = true;
+  } else {
+    const l = nextLetter();
+    if (!l) throw new Error("All 26 piece letters are used.");
+    edit = makePresetPiece(l);
+    edit.name = "";
+    edit.existing = false;
+    edit.letter = l;
+    edit.image = null;
+    $("editorhead").textContent = "Add a piece";
+    $("pletter").disabled = false;
+  }
+  editTarget = "moves";
+  $("pname").value = edit.name;
+  $("pletter").value = edit.letter;
+  $("pvalue").value = edit.value;
+  $("proyal").checked = edit.royal;
+  $("pmobile").checked = edit.mobile;
+  $("pmirror").checked = edit.mirror;
+  $("pimage").value = "";
+  $("pattackmode").value = edit.attacksMode;
+  $("pedittarget").value = "moves";
+  $("ppreset").value = "";
+  $("pieceeditor").hidden = false;
+  $("pieceeditor").scrollIntoView?.({block:"nearest"});
+  renderPiecePreview();
+  syncControlsFromGrid();
+  redrawPieceGrid();
+  renderPieceList();
+}
+function renderPiecePreview() {
+  if (!edit) return;
+  const white = edit.image || genImage(edit.letter, false), black = edit.image || genImage(edit.letter, true);
+  $("pwhiteprev").src = white;
+  $("pblackprev").src = black;
+  $("pimgnote").textContent = edit.image ? "Using your uploaded picture for both colours." : "No uploaded picture: a picture is generated from the piece letter.";
+}
+function activeGrid() {
+  if (!edit) return null;
+  if (edit.attacksMode === "custom" && editTarget === "attacks") return edit.attacks;
+  return edit.moves;
+}
+function syncControlsFromGrid() {
+  const g = activeGrid();
+  if (!g) return;
+  $("prange").value = g.range;
+  $("pjump").checked = !!g.jump;
+  $("pany").checked = !!g.any;
+  $("attacktabs").hidden = edit.attacksMode !== "custom";
+}
+function syncGridFromControls() {
+  const g = activeGrid();
+  if (!g) return;
+  g.range = Math.max(0, Math.min(14, Number($("prange").value) || 0));
+  g.jump = $("pjump").checked;
+  g.any = $("pany").checked;
+  redrawPieceGrid();
+}
+function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) { [a, b] = [b, a % b]; } return a || 1; }
+function redrawPieceGrid() {
+  const box = $("pgrid");
+  if (!edit) { box.replaceChildren(); return; }
+  const g = activeGrid();
+  const leaps = new Set(g.leaps.map(o => o[0] + "," + o[1]));
+  const slides = new Set();
+  for (const d of g.slides) {
+    const steps = g.range || 14;
+    for (let k = 1; k <= steps; k++) {
+      const dx = d[0] * k, dy = d[1] * k;
+      if (Math.abs(dx) > 7 || Math.abs(dy) > 7) break;
+      slides.add(dx + "," + dy);
+    }
+  }
+  const cells = [];
+  for (let r = 0; r < 15; r++) for (let c = 0; c < 15; c++) {
+    const dx = c - 7, dy = r - 7;
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "pcell" + ((Math.floor(c / 2) + Math.floor(r / 2)) % 2 ? " dark" : "");
+    const key = dx + "," + dy;
+    if (dx === 0 && dy === 0) {
+      el.classList.add("piece");
+      const img = document.createElement("img");
+      img.alt = "This piece";
+      img.src = edit.image || genImage(edit.letter, false);
+      el.append(img);
+    } else {
+      if (leaps.has(key) && slides.has(key)) el.classList.add("both");
+      else if (leaps.has(key)) el.classList.add("leap");
+      else if (slides.has(key)) el.classList.add("slide");
+      el.title = "Offset " + dx + ", " + dy + (leaps.has(key) ? " · leap" : "") + (slides.has(key) ? " · slide" : "");
+      el.setAttribute("aria-label", el.title);
+      el.onclick = () => {
+        if (!edit) return;
+        const tool = $("ptool").value;
+        if (tool === "erase") {
+          g.leaps = g.leaps.filter(o => !(o[0] === dx && o[1] === dy));
+          g.slides = g.slides.filter(d => {
+            const k = d[0] !== 0 ? dx / d[0] : dy / d[1];
+            return !(Number.isInteger(k) && k > 0 && d[0] * k === dx && d[1] * k === dy);
+          });
+        } else if (tool === "leap") {
+          if (!g.leaps.some(o => o[0] === dx && o[1] === dy)) g.leaps.push([dx, dy]);
+        } else {
+          const q = gcd(dx, dy);
+          const d = [dx / q, dy / q];
+          if (!g.slides.some(o => o[0] === d[0] && o[1] === d[1])) g.slides.push(d);
+        }
+        redrawPieceGrid();
+      };
+    }
+    cells.push(el);
+  }
+  box.replaceChildren(...cells);
+  let summary = "";
+  if (g.leaps.length) summary += "Leaps: " + g.leaps.map(o => "(" + o[0] + "," + o[1] + ")").join(" ") + ". ";
+  if (g.slides.length) summary += "Slides: " + g.slides.map(d => "(" + d[0] + "," + d[1] + ")").join(" ") + (g.range ? " up to " + g.range + " cells" : " any distance") + ". ";
+  if (g.any) summary += "Jumps to any empty square. ";
+  if (g.jump) summary += "Jumps over pieces. ";
+  $("psummary").textContent = (editTarget === "attacks" && edit.attacksMode === "custom" ? "Attack squares: " : "Move squares: ") +
+    (summary || (edit.mobile ? "No squares selected." : "This piece cannot move. Add attack squares if it should still attack."));
+}
+function applyPieceEditor() {
+  if (!edit) return;
+  const letter = ($("pletter").value || "").trim().toLowerCase();
+  if (!/^[a-z]$/.test(letter)) throw new Error("A piece letter must be one letter a to z.");
+  if (!edit.existing && draft.pieces[letter]) throw new Error("Another piece already uses the letter " + letter + ".");
+  const name = $("pname").value.trim();
+  if (!name) throw new Error("Give the piece a name.");
+  edit.letter = letter;
+  edit.name = name.slice(0, 24);
+  edit.value = Math.max(0, Math.min(100000, Number($("pvalue").value) || 0));
+  edit.royal = $("proyal").checked;
+  edit.mobile = $("pmobile").checked;
+  edit.mirror = $("pmirror").checked;
+  edit.attacksMode = $("pattackmode").value;
+  draft.pieces[letter] = {
+    letter, name:edit.name, value:edit.value, royal:edit.royal, mobile:edit.mobile, mirror:edit.mirror,
+    image:edit.image, moves:clone(edit.moves), attacksMode:edit.attacksMode, attacks:clone(edit.attacks)
+  };
+  edit = null;
+  $("pieceeditor").hidden = true;
+  renderPieceList(); renderStartPieceSelect(); renderStartBoard();
+}
+
+// --- starting board -----------------------------------------------------------------
+
+function renderStartPieceSelect() {
+  const sel = $("startpiece"), want = sel.value;
+  const opts = Object.values(draft.pieces).map(p => {
+    const o = document.createElement("option");
+    o.value = p.letter; o.textContent = p.name + " (" + p.letter + ")";
+    return o;
+  });
+  sel.replaceChildren(...opts);
+  if (opts.some(o => o.value === want)) sel.value = want;
+  sel.disabled = !opts.length;
+  $("erasepiece").setAttribute("aria-pressed", eraseTool ? "true" : "false");
+  $("erasepiece").disabled = !opts.length;
+}
+function startPieceAt(x, y) {
+  return draft.start.find(s => s.x === x && s.y === y) || null;
+}
+function renderStartBoard() {
+  const layer = $("startnodes");
+  layer.replaceChildren();
+  const nodes = [];
+  for (let y = 0; y < 15; y++) for (let x = 0; x < 15; x++) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "snode" + (((x >> 1) + (y >> 1)) % 2 ? " dark" : "");
+    el.style.left = ((x + 1) / 16 * 100) + "%";
+    el.style.top = ((y + 1) / 16 * 100) + "%";
+    el.title = (x % 2 === 0 && y % 2 === 0)
+      ? "abcdefgh"[x / 2] + (8 - y / 2)
+      : "point " + x + "," + y;
+    el.setAttribute("aria-label", el.title);
+    el.onclick = () => {
+      if (!draft) return;
+      const existing = startPieceAt(x, y);
+      if (eraseTool) {
+        draft.start = draft.start.filter(s => !(s.x === x && s.y === y));
+      } else {
+        const letter = $("startpiece").value;
+        if (!letter || !draft.pieces[letter]) throw new Error("Pick a piece first.");
+        draft.start = draft.start.filter(s => !(s.x === x && s.y === y));
+        draft.start.push({k:letter, c:$("startcolour").value, x, y});
+      }
+      renderStartBoard();
+    };
+    nodes.push(el);
+  }
+  const imgs = draft.start.map(s => {
+    const cfg = draft.pieces[s.k];
+    if (!cfg) return null;
+    const img = document.createElement("img");
+    img.className = "spieceimg";
+    img.alt = "";
+    img.src = cfg.image || genImage(s.k, s.c !== "w");
+    img.style.left = ((s.x + 1) / 16 * 100) + "%";
+    img.style.top = ((s.y + 1) / 16 * 100) + "%";
+    img.title = (s.c === "w" ? "White " : "Black ") + (cfg.name || s.k);
+    return img;
+  }).filter(Boolean);
+  layer.append(...nodes, ...imgs);
+  const off = draft.start.filter(s => s.x % 2 || s.y % 2).length;
+  $("startnote").textContent = draft.start.length + " piece" + (draft.start.length === 1 ? "" : "s") +
+    " on the starting board" + (off ? " (" + off + " between squares)" : "") +
+    ". Each side needs at least one royal piece.";
+  $("erasepiece").setAttribute("aria-pressed", eraseTool ? "true" : "false");
+}
+function ensurePiece(letter) {
+  if (!draft.pieces[letter]) draft.pieces[letter] = makePresetPiece(letter);
+}
+function useStartTemplate(kind) {
+  const need = kind === "jackson" ? ["r","j","b","q","k","n","p"] : ["r","n","b","q","k","p"];
+  for (const l of need) ensurePiece(l);
+  draft.start = kind === "jackson" ? jacksonStart() : standardStart();
+  renderPieceList(); renderStartPieceSelect(); renderStartBoard();
+}
+
+// --- sounds -------------------------------------------------------------------------
+
+function playTone(name) {
+  const tones = {
+    click:{gain:.12, seq:[[720,0,.05,"square"]]}, pop:{gain:.2, seq:[[920,0,.11,"sine"]]},
+    thud:{gain:.3, seq:[[140,0,.2,"triangle"]]}, chime:{gain:.16, seq:[[1040,0,.28,"sine"],[1560,.04,.3,"sine"]]},
+    buzz:{gain:.15, seq:[[110,0,.22,"sawtooth"]]},
+    trill:{gain:.16, seq:[[900,0,.12,"sine"],[1200,.1,.12,"sine"],[1500,.2,.2,"sine"]]}
+  };
+  const spec = tones[name];
+  if (!spec) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    const t0 = audioCtx.currentTime + .01;
+    for (const [freq, offset, dur, type] of spec.seq) {
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = type; osc.frequency.value = freq;
+      gain.gain.setValueAtTime(spec.gain, t0 + offset);
+      gain.gain.exponentialRampToValueAtTime(.0001, t0 + offset + dur);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t0 + offset); osc.stop(t0 + offset + dur + .02);
+    }
+  } catch (e) {}
+}
+function playSoundSpec(spec) {
+  if (!spec) return;
+  if (spec.audio) {
+    try { const a = new Audio(spec.audio); a.volume = .85; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  } else if (spec.tone) playTone(spec.tone);
+}
+function renderSounds() {
+  const box = $("sounds");
+  const rows = Object.keys(SOUND_LABELS).map(ev => {
+    const spec = draft.sounds[ev] || (draft.sounds[ev] = {audio:null, tone:null});
+    const row = document.createElement("div"); row.className = "soundrow";
+    const label = document.createElement("b"); label.textContent = SOUND_LABELS[ev];
+    const file = document.createElement("input"); file.type = "file"; file.accept = "audio/*";
+    file.setAttribute("aria-label", SOUND_LABELS[ev] + " sound file");
+    const state = document.createElement("span"); state.className = "soundstate";
+    const updateState = () => { state.textContent = spec.audio ? "Uploaded file" : spec.tone ? "Generated tone" : "No sound"; };
+    file.onchange = () => run(async () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      if (f.size > 140000) throw new Error("That sound file is too big. Use a short clip under about 140 KB.");
+      const data = await new Promise((resolve, reject) => {
+        const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error("Could not read that file."));
+        r.readAsDataURL(f);
+      });
+      if (String(data).length > 190000) throw new Error("That sound file is too big. Use a shorter clip.");
+      spec.audio = String(data);
+      updateState();
+    });
+    const tone = document.createElement("select"); tone.setAttribute("aria-label", SOUND_LABELS[ev] + " generated tone");
+    const none = document.createElement("option"); none.value = ""; none.textContent = "No generated tone";
+    tone.append(none, ...TONES.map(t => { const o = document.createElement("option"); o.value = t; o.textContent = t[0].toUpperCase() + t.slice(1); return o; }));
+    tone.value = spec.tone || "";
+    tone.onchange = () => { spec.tone = tone.value || null; updateState(); };
+    const play = document.createElement("button"); play.type = "button"; play.textContent = "Play";
+    play.onclick = () => playSoundSpec(spec);
+    const clear = document.createElement("button"); clear.type = "button"; clear.textContent = "Clear file";
+    clear.onclick = () => { spec.audio = null; file.value = ""; updateState(); };
+    updateState();
+    row.append(label, file, tone, play, clear, state);
+    return row;
+  });
+  box.replaceChildren(...rows);
+}
+
+function renderAll() {
+  $("modname").value = draft.name;
+  $("modabout").value = draft.about;
+  $("pinmod").checked = !!draft.pinned;
+  $("savestatus").textContent = "";
+  $("delmod").hidden = !(draft.id && draft.mine);
+  renderPieceList(); renderStartPieceSelect(); renderStartBoard(); renderSounds();
+}
+
+// --- wiring --------------------------------------------------------------------------
+
+function collectMod() {
+  if (edit) applyPieceEditor();
+  const name = $("modname").value.trim();
+  if (name.length < 2) throw new Error("Give the mode a name with 2 to 40 characters.");
+  const pieces = Object.values(draft.pieces).map(p => {
+    const d = pieceToDef(p);
+    return {letter:p.letter, name:p.name, value:p.value, royal:p.royal, mobile:p.mobile, mirror:p.mirror,
+            moves:d.moves, attacks:d.attacks, image:p.image || null};
+  });
+  return {
+    id: draft.id || null, name, about: $("modabout").value.trim(),
+    pieces, start: draft.start.map(s => ({k:s.k, c:s.c, x:s.x, y:s.y})),
+    sounds: clone(draft.sounds)
+  };
+}
+$("blogin").onclick = () => run(async () => {
+  const r = await api("login", {username:$("buser").value.trim(), password:$("bpass").value});
+  auth = r.token; localStorage.setItem("jc-auth", auth);
+  $("bpass").value = "";
+  account = r; setWho();
+  await loadModList();
+});
+$("bpass").onkeydown = e => { if (e.key === "Enter") $("blogin").click(); };
+$("save").onclick = () => run(async () => {
+  if (!auth || !account) throw new Error("Log in first to save a custom mode.");
+  const payload = collectMod();
+  if (draft.id && !draft.mine) throw new Error("That mode belongs to another player. Load New mode to make your own.");
+  const wasPinned = !!draft.pinned;
+  const wantPin = $("pinmod").checked;
+  const r = await api("mod-save", {auth, mod: payload});
+  const pinnedNow = wantPin;
+  if (wantPin || wasPinned) await api("mod-pin", {auth, id:r.id, pin:wantPin});
+  const row = {mine:true};
+  loadDraft(r.mod, pinnedNow);
+  await loadModList(r.id);
+  draft.mine = true; draft.pinned = pinnedNow;
+  $("delmod").hidden = false;
+  $("pinmod").checked = pinnedNow;
+  $("savestatus").textContent = "Saved." + (pinnedNow ? " It is in the game-mode drop-down." : "");
+});
+$("newmod").onclick = () => run(async () => {
+  draft = defaultDraft();
+  renderAll();
+  await loadModList("");
+  $("savestatus").textContent = "New mode. Press Save mode to keep it.";
+});
+$("modpick").onchange = () => run(async () => {
+  const id = $("modpick").value;
+  if (!id) { draft = defaultDraft(); renderAll(); $("savestatus").textContent = ""; return; }
+  await loadSavedMod(id);
+});
+$("delmod").onclick = () => run(async () => {
+  if (!draft.id) return;
+  if (!confirm("Delete saved mode \"" + draft.name + "\"? This cannot be undone.")) return;
+  await api("mod-delete", {auth, id:draft.id});
+  draft = defaultDraft();
+  renderAll();
+  await loadModList("");
+  $("savestatus").textContent = "Deleted.";
+});
+$("addpiece").onclick = () => run(async () => {
+  openPieceEditor(null);
+});
+$("pname").oninput = () => { if (edit) { edit.name = $("pname").value; } };
+$("pletter").oninput = () => {
+  if (!edit) return;
+  edit.letter = ($("pletter").value || "").trim().toLowerCase().slice(0, 1);
+  renderPiecePreview();
+};
+$("pimage").onchange = () => run(async () => {
+  if (!edit) return;
+  const f = $("pimage").files && $("pimage").files[0];
+  if (!f) return;
+  if (f.size > 1500000) throw new Error("That picture is too big. Use one under about 1.5 MB.");
+  let data;
+  if (f.type === "image/svg+xml") {
+    if (f.size > 180000) throw new Error("That SVG picture is too big. Use one under about 180 KB.");
+    data = await new Promise((resolve, reject) => {
+      const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error("Could not read that picture."));
+      r.readAsDataURL(f);
+    });
+  } else {
+    data = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const size = 128, canvas = document.createElement("canvas");
+          canvas.width = size; canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          const scale = Math.min(size / img.width, size / img.height);
+          const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+          ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+          resolve(canvas.toDataURL("image/png"));
+        };
+        img.onerror = () => reject(new Error("Could not read that picture."));
+        img.src = r.result;
+      };
+      r.onerror = () => reject(new Error("Could not read that picture."));
+      r.readAsDataURL(f);
+    });
+  }
+  if (String(data).length > 200000) throw new Error("That picture is too big after resizing. Try a smaller picture.");
+  edit.image = String(data);
+  renderPiecePreview(); redrawPieceGrid();
+});
+$("pimageclear").onclick = () => {
+  if (!edit) return;
+  edit.image = null;
+  $("pimage").value = "";
+  renderPiecePreview(); redrawPieceGrid();
+};
+$("pattackmode").onchange = () => {
+  if (!edit) return;
+  edit.attacksMode = $("pattackmode").value;
+  if (edit.attacksMode !== "custom") editTarget = "moves";
+  $("pedittarget").value = editTarget;
+  syncControlsFromGrid();
+  redrawPieceGrid();
+};
+$("pedittarget").onchange = () => { editTarget = $("pedittarget").value; syncControlsFromGrid(); redrawPieceGrid(); };
+$("prange").onchange = syncGridFromControls;
+$("pjump").onchange = syncGridFromControls;
+$("pany").onchange = syncGridFromControls;
+$("ppreset").onchange = () => {
+  if (!edit) return;
+  const name = $("ppreset").value;
+  if (!name) return;
+  if (name === "pawn" || name === "jackson" || name === "wall") {
+    const src = PRESET_PIECES[name === "wall" ? "k" : name];
+    edit.moves = clone(src.moves);
+    edit.attacksMode = src.attacksMode;
+    edit.attacks = clone(src.attacks);
+    if (name === "wall") { edit.moves = {leaps:[], slides:[], any:false, range:0, jump:true}; edit.attacksMode = "none"; edit.attacks = {leaps:[], slides:[], any:false, range:0, jump:true}; edit.mobile = false; $("pmobile").checked = false; }
+    $("pattackmode").value = edit.attacksMode;
+    editTarget = "moves";
+    $("pedittarget").value = "moves";
+  } else {
+    const grid = activeGrid();
+    const preset = PRESET_RULES[name];
+    grid.leaps = clone(preset.leaps); grid.slides = clone(preset.slides);
+    grid.any = preset.any; grid.range = preset.range; grid.jump = preset.jump;
+  }
+  $("ppreset").value = "";
+  syncControlsFromGrid(); redrawPieceGrid();
+};
+$("papply").onclick = () => run(async () => { applyPieceEditor(); });
+$("pcancel").onclick = () => {
+  edit = null; $("pieceeditor").hidden = true; renderPieceList();
+};
+$("startcolour").onchange = () => { eraseTool = false; $("erasepiece").setAttribute("aria-pressed", "false"); };
+$("startpiece").onchange = () => { eraseTool = false; $("erasepiece").setAttribute("aria-pressed", "false"); };
+$("erasepiece").onclick = () => {
+  eraseTool = !eraseTool;
+  $("erasepiece").setAttribute("aria-pressed", eraseTool ? "true" : "false");
+};
+$("stdstart").onclick = () => run(async () => { useStartTemplate("standard"); });
+$("jackstart").onclick = () => run(async () => { useStartTemplate("jackson"); });
+$("clearstart").onclick = () => { draft.start = []; renderStartBoard(); };
+
+// start
+draft = defaultDraft();
+renderAll();
+attemptStart();
+async function attemptStart() {
+  await loadAccount();
+  await loadModList("");
+  setWho();
+}
+</script>
+</body>
+</html>

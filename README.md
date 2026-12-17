@@ -1,6 +1,6 @@
 # Jackson Chess
 
-A browser-based chess variant with the Jackson piece, a normal chess mode, online join-code multiplayer, accounts with elo ratings and a leaderboard, coach games with hints, retries and a game review, and in-game emotes.
+A browser-based chess variant with the Jackson piece, a normal chess mode, online join-code multiplayer, accounts with elo ratings and a leaderboard, coach games with hints, retries and a game review, in-game emotes, and a Mod builder for custom modes with custom pieces, positions between squares and custom sounds.
 
 ## Deploy on Render
 
@@ -48,18 +48,32 @@ A page opened from a local server (`http://localhost:8000` or `127.0.0.1`) calls
 
 - Log in, then press **Friends** in the menu. Add a player by username, or press **Add friend** next to a name on the leaderboard.
 - The other player sees the request on their Friends page and can **Accept** or **Decline**. You can take a request back.
-- Each friend has a **Challenge** button. A challenge makes a rated game: the player who sends it is White, the friend is Black. You can challenge friends only, so nobody can force a game on a stranger.
+- Each friend has a **Challenge** button. A challenge makes a game: rated for Jackson chess and Standard chess, unrated for custom modes. The player who sends it is White, the friend is Black. You can challenge friends only, so nobody can force a game on a stranger.
 - The friend gets a notice card on their Friends page: **Accept** starts the game at once, **Decline** removes it. The card stays for 7 days, so they can answer it later.
 - When the game ends, the card goes away and both players get the elo change as usual.
 
 ## Game modes
 
-Pick a mode before you host, join or play a coach:
+Pick a mode before you host or join a game:
 
 - **Jackson chess** is the variant with the Jackson piece. It jumps to any empty square, and it captures and gives check like a queen.
 - **Standard chess** is normal chess. Every other rule is the same.
+- **Custom modes** are made in the Mod builder (next section). They are always unrated.
 
-A friend challenge carries the mode that the sender picks on the Friends page. Elo works the same way in both modes.
+A friend challenge carries the mode that the sender picks on the Friends page. Elo works the same way in Jackson chess and Standard chess. Custom modes never change elo.
+
+## Custom game modes (Mod builder)
+
+Press **Mod builder** in the menu to open `builder.html`. Log in to save modes.
+
+- **Pieces:** add a piece, give it a name, letter, value and picture. Upload a picture, or leave it empty and the game generates one from the piece letter for White and Black. Set **Royal** for the king of each side, **Can move** off for a wall, and **Mirror moves for Black** to turn the piece for the other side.
+- **Movement:** use the 15x15 grid around the piece. Click a cell with **Leap** to jump to that offset, use **Slide** for a direction that repeats, and **Erase** to remove. Set a slide range, **Jump over pieces**, or **Jump to any empty square** (the Jackson jump). **Attacks** can be the same as moves, separate attack squares (like a pawn that moves straight and captures diagonally), or none. Presets fill common chess pieces, the Jackson piece and a wall.
+- **Positions between squares:** the board has a 15x15 lattice of positions. Even coordinates are square centres and odd coordinates are points between squares. The starting board lets you click any dot, so a piece can start between squares, corners or on a square centre. Moves can land on any of these points. A slide steps one lattice cell at a time, so it can stop on square centres or between squares.
+- **Starting board:** place pieces for either colour on any dot. **Standard start** and **Jackson start** fill a normal opening board. Each side needs at least one royal piece.
+- **Sound effects:** every game with the mode uses its own sounds for select, move, capture, check, checkmate, game end and emote. Upload a short audio clip or pick a generated tone. Uploaded clips and pictures are saved inside the mode.
+- **Save and drop-down:** **Add this mode to the game-mode drop-down** puts it in the mode list on the main page and in the Friends challenge list. Press **Save mode** to keep it. The lobby also has a Custom game modes list with **Add to drop-down** / **Remove from drop-down** buttons.
+- **Play and challenge:** host an online game with the mode and share the code, or challenge a friend with it on the Friends page. Custom modes are unrated. Coach games are for Jackson chess and Standard chess only.
+- **Limits:** a mod can have up to 16 piece kinds, 64 starting pieces, 64 move/attack targets per list, and about 150 KB per picture or sound clip. Moves are checked on the server. Custom modes do not use castling, en passant or pawn promotion; build those behaviours with move and attack rules.
 
 ## Coaches
 
@@ -178,6 +192,8 @@ Render deployment does not bundle Stockfish; the built-in engine works without i
 - `ai.py` — Stockfish integration and built-in search
 - `coaches.py` — the coaches, adaptive strength, their lines, hints, retries, the post-game review and Milo
 - `coach-icons/` — the coach pictures (optional; matched by file name)
-- `index.html` — responsive browser interface, including board themes and piece designs
+- `index.html` — responsive browser interface, including board themes, piece designs and custom-mode play
+- `builder.html` — the Mod builder page (pieces, movement, starting board, sounds, drop-down pin)
+- `mods.py` — custom mode storage, checks, generated piece pictures and the 15x15 custom rules engine
 - `render.yaml` — Render Blueprint configuration
-- `MODS.md` — plan for the mod system and the mod builder (not built yet)
+- `MODS.md` — notes on the mod system and how the builder works
